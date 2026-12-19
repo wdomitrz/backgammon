@@ -1,0 +1,454 @@
+/* Copyright (c) 2026 Witalis Domitrz <witekdomitrz@gmail.com>
+   AGPL License
+
+   One palette, in two schemes, and dark is the default rather than the
+   override. That is the family convention and it is deliberate: `color-scheme`
+   names the scheme the page is *drawn* in, so a reader who has chosen nothing
+   gets the one the app was designed in, and a reader who has chosen gets
+   theirs. Nothing here consults a script, so the choice is made before the
+   first paint — a theme applied after load would flash the wrong one first.
+
+   The board's felt, the checkers and the dice are the same in both schemes: a
+   backgammon board is a physical object, not a themed surface. The schemes
+   retheme the room — page, chrome, buttons — never the board itself. */
+:root {
+  color-scheme: dark;
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  --bg: #0e1116;
+  --surface: #161b22;
+  --surface-2: #1c232c;
+  --fg: #e6edf3;
+  --muted: #8b949e;
+  --line: #242c37;
+  --line-strong: #414d5e;
+  --accent: #5fd38a;
+  --accent-ink: #06170e;
+  --accent-down: #3ea86c;
+  --focus: #79b8ff;
+  --danger: #ff7b72;
+  --warn: #d29922;
+  /* The board. The felt and the triangles are the table's own colours, fixed
+     across schemes; the chrome around them is what follows the reader. */
+  --felt: #1e3a2f;
+  --felt-top: #275043;
+  --triangle-a: #b07d3c;
+  --triangle-b: #275043;
+  --triangle-line: rgb(255 255 255 / 12%);
+  --checker-black: #10151b;
+  --checker-black-rim: #414d5e;
+  --checker-white: #e8e3d5;
+  --checker-white-rim: #b3ab94;
+  --pip-black: #cdd9e5;
+  --pip-white: #10151b;
+  --hint: rgb(255 209 102 / 95%);
+  --dice-face: #f4efe3;
+  --dice-ink: #1b1c20;
+  --dice-spent: rgb(244 239 227 / 28%);
+  --board-max: 40rem;
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    color-scheme: light;
+    --bg: #eef1f3;
+    --surface: #ffffff;
+    --surface-2: #f6f8f9;
+    --fg: #1c2128;
+    --muted: #57606a;
+    --line: #d7dde4;
+    --line-strong: #8c959f;
+    --accent: #0b7a43;
+    --accent-ink: #ffffff;
+    --accent-down: #095c33;
+    --focus: #0a5bd3;
+    --danger: #b3261e;
+    --warn: #9a6700;
+  }
+}
+
+* { box-sizing: border-box; }
+
+html { height: 100%; }
+
+/* The page is exactly one screen and never scrolls: a page that scrolls puts
+   the dice off-screen on the turn the reader is actually playing. The board
+   takes what the chrome does not need and keeps its triangles whole. */
+body {
+  margin: 0;
+  height: 100dvh;
+  overflow: hidden;
+  padding: max(.5rem, env(safe-area-inset-top)) .5rem max(.5rem, env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: .5rem;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font);
+  font-size: 14px;
+  line-height: 1.35;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+  touch-action: manipulation;
+}
+
+/* The chrome column above and below the board. */
+main {
+  width: min(100%, var(--board-max));
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: .5rem;
+  min-height: 0;
+}
+
+.topbar {
+  width: 100%;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: .5rem;
+}
+
+#status {
+  margin: 0;
+  font-weight: 600;
+  font-size: 1rem;
+}
+
+#match {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: .8rem;
+  white-space: nowrap;
+}
+
+.muted { color: var(--muted); }
+
+/* The board: two rows of two quadrants with the bar between them, the trays
+   on the right edge. Grid rows size themselves around the available height:
+   the board is a board, and nothing in it may squash or scroll. */
+.board {
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  display: grid;
+  grid-template-columns: 6fr 1.2fr 6fr auto;
+  grid-template-rows: 1fr 1fr;
+  gap: 0 .35rem;
+  background: var(--felt);
+  border: 1px solid var(--line-strong);
+  border-radius: .6rem;
+  padding: .45rem;
+}
+
+/* A quadrant: six triangles side by side. The `checkers` column is reversed
+   in the bottom rows by markup order — the points are written tray-outward —
+   so no transform is involved anywhere. */
+.points {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  min-height: 0;
+  min-width: 0;
+}
+
+.row-a { grid-column: 1; grid-row: 1; }
+.barcell.row-bar-top { grid-column: 2; grid-row: 1; }
+.row-b { grid-column: 3; grid-row: 1; }
+#tray-black { grid-column: 4; grid-row: 1; }
+.row-c { grid-column: 1; grid-row: 2; }
+.barcell.row-bar-bottom { grid-column: 2; grid-row: 2; }
+.row-d { grid-column: 3; grid-row: 2; }
+#tray-white { grid-column: 4; grid-row: 2; }
+
+.point {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  border-radius: .25rem .25rem 0 0;
+}
+
+/* The triangles: a linear-gradient triangle on the near edge of the cell.
+   Alternating per point, as on a real board; the top and bottom rows mirror. */
+.point::before {
+  content: "";
+  position: absolute;
+  inset: auto 8% 0 8%;
+  height: 86%;
+  background: var(--triangle-a);
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+  opacity: .85;
+}
+.row-c .point::before,
+.row-d .point::before {
+  inset: 0 8% auto 8%;
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+}
+.row-a .point:nth-child(even)::before,
+.row-b .point:nth-child(even)::before,
+.row-c .point:nth-child(odd)::before,
+.row-d .point:nth-child(odd)::before {
+  background: var(--triangle-b);
+}
+
+/* The point number, small and outside the play. */
+.num {
+  position: absolute;
+  top: .1rem;
+  left: 50%;
+  translate: -50% 0;
+  font-size: .58rem;
+  color: rgb(255 255 255 / 55%);
+  font-family: var(--mono);
+  z-index: 1;
+}
+.row-c .num, .row-d .num { top: auto; bottom: .1rem; }
+
+/* The checker stack. The column grows from the triangle's base inward; the
+   markup writes the outermost checker first in every row, so `column` and
+   `column-reverse` mirror without transforms. */
+.checkers {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 1px;
+  padding-top: .95rem;
+}
+.row-c .checkers, .row-d .checkers {
+  flex-direction: column-reverse;
+  justify-content: flex-start;
+  padding-top: 0;
+  padding-bottom: .95rem;
+}
+
+/* Overflow beyond five checkers collapses into a counted top checker, done
+   in Rust: this only styles what the state decides to draw. */
+.checker {
+  width: min(88%, 2.6rem);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--mono);
+  font-weight: 600;
+  font-size: .8rem;
+  flex: 0 1 auto;
+  min-height: 0;
+}
+.checker.black {
+  background: var(--checker-black);
+  border: 2px solid var(--checker-black-rim);
+  color: var(--pip-black);
+}
+.checker.white {
+  background: var(--checker-white);
+  border: 2px solid var(--checker-white-rim);
+  color: var(--pip-white);
+}
+
+/* A checker the player on turn can pick up. */
+.checker.movable {
+  cursor: pointer;
+  box-shadow: 0 0 0 2px var(--hint);
+}
+
+/* A selected checker. */
+.checker.selected {
+  box-shadow: 0 0 0 3px var(--hint);
+  filter: brightness(1.15);
+}
+
+/* A landing the rules allow. */
+.point.target {
+  cursor: pointer;
+  outline: 2px dashed var(--hint);
+  outline-offset: -2px;
+}
+
+/* The bar: re-entering checkers stack from the middle outward, and the cube
+   sits in its half when nobody holds it. */
+.barcell {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  gap: .2rem;
+}
+.barcell.row-bar-top { align-items: flex-start; }
+.barcell.row-bar-bottom { align-items: flex-end; }
+
+#cube {
+  font: inherit;
+  font-family: var(--mono);
+  font-weight: 700;
+  font-size: .95rem;
+  min-width: 2.4rem;
+  min-height: 2.4rem;
+  aspect-ratio: 1;
+  border-radius: .45rem;
+  border: 2px solid var(--line-strong);
+  background: var(--surface-2);
+  color: var(--fg);
+  cursor: pointer;
+  padding: 0;
+}
+#cube:disabled { cursor: default; opacity: .6; }
+
+/* Re-entry checkers ride the bar: a small vertical stack inside each half,
+   sized down from the board's own checkers. */
+.barcell .checkers {
+  position: static;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  padding: 0;
+}
+.barcell .checker {
+  width: min(70%, 1.9rem);
+}
+
+/* The bear-off trays, on the right edge. */
+.tray {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: .2rem;
+  background: rgb(0 0 0 / 22%);
+  border: 1px dashed var(--triangle-line);
+  border-radius: .45rem;
+  padding: .3rem .15rem;
+  min-width: 2.6rem;
+}
+.traylabel {
+  font-size: .58rem;
+  color: rgb(255 255 255 / 55%);
+  font-family: var(--mono);
+}
+.tray span:last-child {
+  font-family: var(--mono);
+  font-weight: 600;
+  font-size: .95rem;
+  color: #fff;
+}
+.tray.target {
+  cursor: pointer;
+  outline: 2px dashed var(--hint);
+  outline-offset: -2px;
+}
+
+/* The dice, one row under the board. */
+#dice {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .6rem;
+  min-height: 2.2rem;
+}
+.die {
+  width: 2rem;
+  height: 2rem;
+  border-radius: .4rem;
+  background: var(--dice-face);
+  color: var(--dice-ink);
+  display: grid;
+  place-items: center;
+  font-family: var(--mono);
+  font-weight: 700;
+  font-size: 1.05rem;
+  box-shadow: inset 0 -2px 0 rgb(0 0 0 / 18%);
+}
+.die.spent { opacity: .35; }
+
+/* The controls. */
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: .4rem;
+  width: 100%;
+}
+
+button {
+  font: inherit;
+  font-size: .85rem;
+  font-weight: 600;
+  min-height: 44px;
+  padding: .3rem .9rem;
+  color: var(--fg);
+  background: var(--surface-2);
+  border: 1px solid var(--line-strong);
+  border-radius: .5rem;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: filter .15s;
+}
+button.primary {
+  color: var(--accent-ink);
+  background: var(--accent);
+  border-color: var(--accent);
+}
+button:hover { filter: brightness(1.08); }
+button:active { filter: brightness(.9); }
+button:disabled {
+  opacity: .5;
+  cursor: default;
+  filter: none;
+}
+
+:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* Rust shows and hides controls with the `hidden` attribute, and the styles
+   in this file give several of them their own `display`. A UA stylesheet's
+   `[hidden] { display: none }` loses to any author display declaration, so
+   the attribute is restated here with the force to win. This is the exact
+   rule chess_clock's stylesheet carries for the same reason: a losing
+   `hidden` leaves Take and Drop visible on every visit with no double
+   standing, and New game and Reset match permanently on. */
+[hidden] {
+  display: none !important;
+}
+
+#decision {
+  display: flex;
+  gap: .4rem;
+}
+
+/* The only line below the controls is the failure box, hidden until there is
+   something to say. */
+#error {
+  margin: 0;
+  padding-top: .4rem;
+  color: var(--danger);
+  font-size: .78rem;
+  line-height: 1.5;
+}
+
+@media (prefers-color-scheme: light) {
+  /* The board keeps its felt in both schemes; only the numbers on it need
+     re-inking against the lighter room around it. */
+  .num, .traylabel { color: rgb(0 0 0 / 45%); }
+  .tray { background: rgb(0 0 0 / 12%); }
+  .tray span:last-child { color: var(--fg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}

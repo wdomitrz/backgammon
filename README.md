@@ -1,0 +1,85 @@
+// Copyright (c) 2026 Witalis Domitrz <witekdomitrz@gmail.com>
+// AGPL License
+# Backgammon
+
+Backgammon for two players on one device: a full-rules board with the
+doubling cube, a running match score, and offline play. All the logic, state
+and rendering are Rust; the HTML is a static shell; `cargo build` writes a
+publishable site into `dist/`.
+
+## Rules
+
+The complete two-player game: points, the bar and re-entry, hitting blots,
+blocked points, bear-off (exact and overshoot), the play-as-many-dice-as-
+possible rule with the larger-die fallback, the doubling cube with take and
+drop, gammon and backgammon scoring, cube-multiplied, and the opening
+roll (higher die begins and plays both; a tie rolls again). Dice are the
+browser's own randomness; there is no engine opponent — the app is the
+board between two people.
+
+## Build
+
+Two steps, because there are two targets. Nothing generated is committed.
+
+```bash
+rustup target add wasm32-unknown-unknown
+# the generator must be the version Cargo.lock records
+cargo install wasm-bindgen-cli --locked \
+  --version "$(sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"$/\1/p;}' Cargo.lock)"
+
+# 1. the site: compile to wasm and generate the JS bindings
+cargo build --locked --lib --target wasm32-unknown-unknown --release
+wasm-bindgen --target web --no-typescript --out-dir dist --out-name app \
+  target/wasm32-unknown-unknown/release/backgammon.wasm
+
+# 2. the rest of the site
+touch build.rs
+cargo build --release --locked
+```
+
+That leaves a publishable `dist/` of nine files. **The order matters**: step
+2 derives the service worker's cache name from the wasm, so running it first
+would pin that to the previous build. The `touch` matters too — `build.rs`
+writes into the source tree, so cargo would otherwise skip the second build
+and copy nothing.
+
+`cargo test --locked` needs none of the above: the rules engine is
+web-free by construction and its tests run natively.
+
+## Playing
+
+Tap your checker: the points it can reach are outlined. Tap a destination to
+move (the largest die that lands there is spent), tap the outlined tray to
+bear off, tap the checker again to put it back. Undo takes the turn's moves
+back one at a time; Confirm passes the dice once everything playable is
+spent. The cube button offers the double before you roll; the other player
+takes or drops. The game, the cube and the match score survive a reload.
+
+## Layout
+
+    src/game.rs            the rules: board, dice, cube, score, storage
+    src/ui.rs              the browser layer: the only file that touches the DOM
+    src/ui.html            the static shell: the board, ids, one script tag
+    src/style.css          the family palette and the board's own colours
+    src/service-worker.js  install, activate, fetch; one __VERSION__ placeholder
+    build.rs               writes the shell files, rasterizes icons, versions the cache
+    assets/icon.svg        the icon, committed and authoritative
+    dist/                  build output — the site itself, gitignored
+    tests/shell.rs         invariants of the committed shell
+
+## Gotchas
+
+- `wasm-bindgen` is **not** on `PATH` in a non-login shell. Call it by
+  absolute path, or add `~/.cargo/bin`.
+- The generator must be the `wasm-bindgen` version `Cargo.lock` records —
+  the `cargo install` line above reads it from there. A mismatch produces
+  bindings the page will not load, and it fails with "could not start".
+- After changing anything in `src/`, run both build steps again. The wasm is
+  not committed, so nothing reminds you.
+- Both clippy passes are required (`--all-targets` and
+  `--lib --target wasm32-unknown-unknown`): the crate denies warnings, but
+  only per target.
+
+## Licence
+
+AGPL-3.0-only. See `LICENSE`.

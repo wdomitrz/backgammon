@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- Two theme colours, one per scheme, and no single one that has to guess.
+     An installed app's status bar is painted from these, so one hardcoded value
+     would put a dark bar on a light page (or the reverse) until the user changed
+     their phone. The manifest deliberately carries no `theme_color` for the same
+     reason: an installed app's chrome cannot express a scheme variant, so it
+     would override both of these. -->
+<meta name="theme-color" content="#f2f4f7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0e1116" media="(prefers-color-scheme: dark)">
+<meta name="description" content="Backgammon for two players on one device, with a doubling cube.">
+<title>Backgammon</title>
+<link rel="manifest" href="./manifest.webmanifest">
+<!-- The SVG is the icon: it is the committed source of truth, and the browser
+     scales it. The PNGs beside it are rasterized from this same file at build
+     time, for the manifest and for iOS. -->
+<link rel="icon" href="./icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="./icon-192.png">
+<link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<main>
+  <!-- The status line is the app's voice: whose turn, what is expected, who
+       won. Rust owns its text from the first frame, so there is no "loading"
+       state to flash. -->
+  <header class="topbar">
+    <p id="status" role="status" aria-live="polite">Backgammon</p>
+    <p id="match" class="muted">match 0 : 0</p>
+  </header>
+
+  <!-- The board, in the orientation of the standard diagram: each row of six
+       points is one quadrant, the bar runs down the middle, and the trays sit
+       at the right edge — White's at the bottom right, Black's at the top
+       right. White's checkers travel the top row towards the bar and down;
+       Black's travel the bottom row towards the bar and up. -->
+  <div class="board">
+    <div class="points row-a">
+      <div class="point" id="point-13"><span class="num">13</span><div class="checkers"></div></div>
+      <div class="point" id="point-14"><span class="num">14</span><div class="checkers"></div></div>
+      <div class="point" id="point-15"><span class="num">15</span><div class="checkers"></div></div>
+      <div class="point" id="point-16"><span class="num">16</span><div class="checkers"></div></div>
+      <div class="point" id="point-17"><span class="num">17</span><div class="checkers"></div></div>
+      <div class="point" id="point-18"><span class="num">18</span><div class="checkers"></div></div>
+    </div>
+    <div class="barcell row-bar-top">
+      <div class="checkers" id="bar-stack-white"></div>
+    </div>
+    <div class="points row-b">
+      <div class="point" id="point-19"><span class="num">19</span><div class="checkers"></div></div>
+      <div class="point" id="point-20"><span class="num">20</span><div class="checkers"></div></div>
+      <div class="point" id="point-21"><span class="num">21</span><div class="checkers"></div></div>
+      <div class="point" id="point-22"><span class="num">22</span><div class="checkers"></div></div>
+      <div class="point" id="point-23"><span class="num">23</span><div class="checkers"></div></div>
+      <div class="point" id="point-24"><span class="num">24</span><div class="checkers"></div></div>
+    </div>
+    <div class="tray" id="tray-black"><span class="traylabel">off</span><span id="off-black">0</span></div>
+
+    <div class="points row-c">
+      <div class="point" id="point-12"><span class="num">12</span><div class="checkers"></div></div>
+      <div class="point" id="point-11"><span class="num">11</span><div class="checkers"></div></div>
+      <div class="point" id="point-10"><span class="num">10</span><div class="checkers"></div></div>
+      <div class="point" id="point-9"><span class="num">9</span><div class="checkers"></div></div>
+      <div class="point" id="point-8"><span class="num">8</span><div class="checkers"></div></div>
+      <div class="point" id="point-7"><span class="num">7</span><div class="checkers"></div></div>
+    </div>
+    <div class="barcell row-bar-bottom">
+      <div class="checkers" id="bar-stack-black"></div>
+      <button id="cube" type="button" aria-label="Offer the doubling cube">64</button>
+    </div>
+    <div class="points row-d">
+      <div class="point" id="point-6"><span class="num">6</span><div class="checkers"></div></div>
+      <div class="point" id="point-5"><span class="num">5</span><div class="checkers"></div></div>
+      <div class="point" id="point-4"><span class="num">4</span><div class="checkers"></div></div>
+      <div class="point" id="point-3"><span class="num">3</span><div class="checkers"></div></div>
+      <div class="point" id="point-2"><span class="num">2</span><div class="checkers"></div></div>
+      <div class="point" id="point-1"><span class="num">1</span><div class="checkers"></div></div>
+    </div>
+    <div class="tray" id="tray-white"><span class="traylabel">off</span><span id="off-white">0</span></div>
+  </div>
+
+  <!-- The dice of the turn, spent faces dimmed. -->
+  <div id="dice" aria-hidden="true"></div>
+
+  <!-- The controls. Roll lives here rather than on the board so one control
+       works for either player; Undo and Confirm apply to the turn in motion. -->
+  <div class="controls">
+    <button id="action-roll" type="button" class="primary">Roll</button>
+    <button id="action-undo" type="button" disabled>Undo</button>
+    <button id="action-confirm" type="button" disabled>Confirm</button>
+    <button id="action-resign" type="button">Resign</button>
+    <button id="action-next" type="button" class="primary" hidden>New game</button>
+    <button id="action-reset" type="button" hidden>Reset match</button>
+  </div>
+
+  <!-- The take/drop decision, shown only while a double is standing. -->
+  <div id="decision" class="decision" hidden>
+    <button id="action-take" type="button" class="primary">Take</button>
+    <button id="action-drop" type="button">Drop</button>
+  </div>
+
+  <p id="error" role="alert" hidden></p>
+</main>
+<noscript>Backgammon needs JavaScript enabled. Turn it on and reload to play.</noscript>
+<!-- The one script in the document: it hands over to the generated bindings and
+     does nothing else. No state, no rendering, no event handling — everything
+     below the import is the failure message for the case where the app never
+     loads, which is a real case worth saying something about. -->
+<script type="module">
+import('./app.js').then(m => m.default()).catch(error => {
+  const box = document.getElementById('error');
+  box.hidden = false;
+  box.textContent = 'Backgammon could not start. Reload the page, or check your connection. ' + error;
+});
+</script>
+</body>
+</html>

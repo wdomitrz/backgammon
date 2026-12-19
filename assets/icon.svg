@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- A backgammon board, seen flat: the frame, and two triangles pointing at
+       each other across the bar — the shape nobody mistakes for anything else.
+
+       One colour, `#444444`, on a transparent ground — the whole family's icon
+       colour. A single static icon is drawn on surfaces it cannot know: the
+       app's own light and dark backgrounds, and whatever wallpaper sits behind
+       a launcher. `#444444` reaches 8.28:1 on a white launcher and 1.95:1 on a
+       near-black one — below the 3:1 bar for a graphical object on dark, a
+       trade accepted family-wide for one colour everywhere.
+
+       `build.rs` rasterizes the 192 and 512 install PNGs from this file, so
+       this is the icon and the PNGs are derived output. -->
+  <g fill="#444444">
+    <!-- The frame, as four bars so every fill in the file is the one colour. -->
+    <rect x="64" y="64" width="384" height="36"/>
+    <rect x="64" y="412" width="384" height="36"/>
+    <rect x="64" y="64" width="36" height="384"/>
+    <rect x="412" y="64" width="36" height="384"/>
+    <!-- Two triangles, one from each rim, the bar's gap between them. -->
+    <path d="M128 128 L224 128 L176 272 Z"/>
+    <path d="M288 384 L384 384 L336 240 Z"/>
+  </g>
+</svg>
