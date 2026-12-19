@@ -110,12 +110,30 @@ main {
   min-height: 0;
 }
 
+/* The state line sits in the side panel, not above the board: in portrait
+   the panel hangs under the board, in landscape it is the panel itself. It
+   reads as the panel's caption — small, quiet, always in the same place. */
 .topbar {
   width: 100%;
   display: flex;
   align-items: baseline;
   justify-content: space-between;
   gap: .5rem;
+  padding: 0 .1rem;
+}
+
+#status {
+  margin: 0;
+  font-weight: 600;
+  font-size: .92rem;
+  text-wrap: balance;
+}
+
+#match {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: .74rem;
+  white-space: nowrap;
 }
 
 #status {
@@ -552,18 +570,35 @@ button:disabled {
     flex-direction: column;
     align-items: stretch;
     justify-content: center;
-    gap: .5rem;
-    max-width: 11rem;
+    gap: .45rem;
+    width: 13rem;
+    padding: .55rem .55rem .6rem;
+    background: var(--surface-2);
+    border: 1px solid var(--line);
+    border-radius: .6rem;
+    overflow: hidden;
   }
+
+  /* The state line is the panel's caption, not a headline: it wraps, but
+     within the panel, and never at one word a line. */
+  .topbar {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: .05rem;
+  }
+  #status { font-size: .8rem; }
+  #match { font-size: .68rem; }
 
   .controls {
     flex-direction: column;
     align-items: stretch;
+    gap: .3rem;
   }
 
-  .controls button { width: 100%; }
+  .controls button { width: 100%; min-height: 38px; padding: .2rem .5rem; font-size: .78rem; }
   #decision { justify-content: stretch; }
   #decision button { flex: 1 1 auto; }
+  .play { min-height: 2.1rem; }
 }
 
 /* Portrait, any width: five controls in one row are kept by scaling the
@@ -582,18 +617,7 @@ button:disabled {
   .play { min-height: 2.1rem; }
 }
 
-/* Narrow portrait additionally stacks the status line: the match score
-   moves under it instead of both fighting for the width and wrapping mid
-   sentence. */
-@media (max-width: 30rem) and (orientation: portrait) {
-  .topbar {
-    flex-direction: column;
-    align-items: center;
-    gap: 0;
-  }
-  #status { font-size: .92rem; text-align: center; text-wrap: balance; }
-  #match { font-size: .72rem; }
-}
+
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {

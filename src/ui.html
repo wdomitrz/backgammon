@@ -25,17 +25,10 @@
 <main>
   <!-- The status line is the app's voice: whose turn, what is expected, who
        won. Rust owns its text from the first frame, so there is no "loading"
-       state to flash. -->
-  <header class="topbar">
-    <p id="status" role="status" aria-live="polite">Backgammon</p>
-    <p id="match" class="muted">match 0 : 0</p>
-  </header>
-
-  <!-- The stage owns everything under the status line. In portrait it is a
-       column: the board centred in the space left over, the dice and the
-       controls beneath it. In landscape the stylesheet turns it into a row
-       and the controls move to the panel beside the board, so a short screen
-       never has to choose between board height and reachable buttons. -->
+       state to flash. It lives in the side panel (below the board in
+       portrait, beside it in landscape), because a caption above the table
+       spent a row of a short screen on words the dice and the buttons were
+       already saying. -->
   <div class="stage">
     <!-- The board wrap centres the board and gives it its size budget: the
          board itself keeps a fixed ratio, so its height and width agree
@@ -92,10 +85,17 @@
       </div>
     </div>
 
-    <!-- The side panel: the play slot and the controls. Portrait stacks it
-         under the board; landscape's stylesheet puts it beside the board, so
-         a short screen never trades board height for reachable buttons. -->
+    <!-- The side panel: the state line, the play slot and the controls.
+         Portrait stacks it under the board; landscape's stylesheet puts it
+         beside the board, so a short screen never trades board height for
+         reachable buttons. -->
     <div class="side">
+      <!-- Whose turn, what is expected, and the running match score. -->
+      <header class="topbar">
+        <p id="status" role="status" aria-live="polite">Backgammon</p>
+        <p id="match" class="muted">match 0 : 0</p>
+      </header>
+
       <!-- One slot for everything the turn is doing: the dice when a roll is in
            motion, the take-or-drop decision when a double is standing. They are
            mutually exclusive states, and sharing a fixed-height slot is what
