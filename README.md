@@ -83,3 +83,16 @@ takes or drops. The game, the cube and the match score survive a reload.
 ## Licence
 
 AGPL-3.0-only. See `LICENSE`.
+
+## Screens
+
+One screen at every size: the board keeps its own ratio, the checkers stay
+round, and the controls never reflow the page — in landscape they stand in
+a panel beside the board.
+
+<p align="center">
+  <img src="docs/screens-phone-before.png" width="200" alt="Portrait before: the board stretched past its ratio and the buttons wrapped">
+  <img src="docs/screens-phone-after.png" width="200" alt="Portrait after: a deep board, round checkers, one line of controls">
+  <img src="docs/screens-landscape-after.png" width="420" alt="Landscape after: wide board with the controls in a side panel">
+  <img src="docs/screens-desktop.png" width="420" alt="Desktop: wide board, controls beside it">
+</p>

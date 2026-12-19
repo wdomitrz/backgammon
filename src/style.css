@@ -45,7 +45,11 @@
   --dice-face: #f4efe3;
   --dice-ink: #1b1c20;
   --dice-spent: rgb(244 239 227 / 28%);
-  --board-max: 40rem;
+  /* The board's own proportion, width over height: portrait phones show a
+     deep board (0.62), everything turned sideways shows the classic wide
+     one (1.4). The landscape media query below swaps the variable, and the
+     .board rule is the only place that reads it. */
+  --board-ratio: 0.62;
 }
 
 @media (prefers-color-scheme: light) {
@@ -97,7 +101,7 @@ body {
 
 /* The chrome column above and below the board. */
 main {
-  width: min(100%, var(--board-max));
+  width: 100%;
   height: 100%;
   display: flex;
   flex-direction: column;
@@ -129,15 +133,44 @@ main {
 
 .muted { color: var(--muted); }
 
-/* The board: two rows of two quadrants with the bar between them, the trays
-   on the right edge. Grid rows size themselves around the available height:
-   the board is a board, and nothing in it may squash or scroll. */
-.board {
+/* The stage owns everything between the status line and the page's end. It
+   is a column in portrait and a row in landscape; the orientation switch is
+   what puts the controls beside the board on a short screen instead of
+   trading board height for button reach. */
+.stage {
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: .45rem;
+}
+
+/* The board wrap centres the board and is its size budget: a size container,
+   so the board can measure this space with `cqw`/`cqh` and cut itself to the
+   smaller of the two axes — wide-and-short gives a width-capped board,
+   narrow-and-tall a height-capped one, and a rotation re-resolves it the
+   same frame with no script and no stale number. */
+.board-wrap {
   flex: 1 1 auto;
   min-height: 0;
   width: 100%;
   display: grid;
-  grid-template-columns: 6fr 1.2fr 6fr auto;
+  place-items: center;
+  container-type: size;
+}
+
+/* The board: two rows of two quadrants with the bar between them, the trays
+   on the right edge. The 7:5 ratio is a board's own proportion — twice a
+   quadrant of six points deep against its width — and holding it is what
+   keeps the points from turning into needles on a tall screen. */
+.board {
+  width: min(100cqw, calc(100cqh * var(--board-ratio)));
+  aspect-ratio: var(--board-ratio);
+  display: grid;
+  grid-template-columns: 6fr 1.2fr 6fr minmax(2.2rem, 8%);
   grid-template-rows: 1fr 1fr;
   gap: 0 .35rem;
   background: var(--felt);
@@ -149,11 +182,16 @@ main {
 /* A quadrant: six triangles side by side. The `checkers` column is reversed
    in the bottom rows by markup order — the points are written tray-outward —
    so no transform is involved anywhere. */
+/* A quadrant: six triangles side by side — and a size container, so a point
+   can size its checkers from the quadrant's *height*, which is the one
+   dimension a five-high stack actually has. Sizing from width is what
+   squashed the checkers into ellipses on every tall screen. */
 .points {
   display: grid;
   grid-template-columns: repeat(6, 1fr);
   min-height: 0;
   min-width: 0;
+  container-type: size;
 }
 
 .row-a { grid-column: 1; grid-row: 1; }
@@ -164,6 +202,18 @@ main {
 .barcell.row-bar-bottom { grid-column: 2; grid-row: 2; }
 .row-d { grid-column: 3; grid-row: 2; }
 #tray-white { grid-column: 4; grid-row: 2; }
+
+/* A quadrant: six triangles side by side — and a size container, so a point
+   can size its checkers from the quadrant's *height*, which is the one
+   dimension a five-high stack actually has. Sizing from width is what
+   squashed the checkers into ellipses on every tall screen. */
+.points {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  min-height: 0;
+  min-width: 0;
+  container-type: size;
+}
 
 .point {
   position: relative;
@@ -195,7 +245,7 @@ main {
   background: var(--triangle-b);
 }
 
-/* The point number, small and outside the play. */
+/* The point number, small and outside the play, scaled with the board. */
 .num {
   position: absolute;
   top: .1rem;
@@ -210,7 +260,10 @@ main {
 
 /* The checker stack. The column grows from the triangle's base inward; the
    markup writes the outermost checker first in every row, so `column` and
-   `column-reverse` mirror without transforms. */
+   `column-reverse` mirror without transforms. The checker's size comes from
+   the quadrant's height — a point holds a five-high pile under its number,
+   so height / 6.5 lands each pile as circles that always fit, on every
+   screen, without a single media query. */
 .checkers {
   position: absolute;
   inset: 0;
@@ -229,9 +282,13 @@ main {
 }
 
 /* Overflow beyond five checkers collapses into a counted top checker, done
-   in Rust: this only styles what the state decides to draw. */
+   in Rust: this only styles what the state decides to draw. The diameter is
+   a sixth of the quadrant's height minus the stack's padding, so five
+   circles with their gaps exactly fill the quadrant — round at any size,
+   because the size follows height, never width. */
 .checker {
-  width: min(88%, 2.6rem);
+  width: calc(100cqh / 6.5);
+  max-width: 88%;
   aspect-ratio: 1;
   border-radius: 50%;
   display: flex;
@@ -239,7 +296,7 @@ main {
   justify-content: center;
   font-family: var(--mono);
   font-weight: 600;
-  font-size: .8rem;
+  font-size: min(calc(100cqh / 11), .85rem);
   flex: 0 1 auto;
   min-height: 0;
 }
@@ -274,7 +331,9 @@ main {
 }
 
 /* The bar: re-entering checkers stack from the middle outward, and the cube
-   sits in its half when nobody holds it. */
+   sits in its half when nobody holds it. A size container, so the bar
+   checkers and the cube scale from the bar's own height like everything
+   else on the board. */
 .barcell {
   position: relative;
   display: flex;
@@ -282,6 +341,7 @@ main {
   align-items: center;
   justify-content: space-between;
   gap: .2rem;
+  container-type: size;
 }
 .barcell.row-bar-top { align-items: flex-start; }
 .barcell.row-bar-bottom { align-items: flex-end; }
@@ -293,7 +353,7 @@ main {
   font-size: .95rem;
   min-width: 2.4rem;
   min-height: 2.4rem;
-  aspect-ratio: 1;
+  flex: 0 0 auto;
   border-radius: .45rem;
   border: 2px solid var(--line-strong);
   background: var(--surface-2);
@@ -317,7 +377,8 @@ main {
   width: min(70%, 1.9rem);
 }
 
-/* The bear-off trays, on the right edge. */
+/* The bear-off trays, on the right edge: a size container, so the tray's
+   label and count follow the tray's own size like the rest of the board. */
 .tray {
   display: flex;
   flex-direction: column;
@@ -328,7 +389,8 @@ main {
   border: 1px dashed var(--triangle-line);
   border-radius: .45rem;
   padding: .3rem .15rem;
-  min-width: 2.6rem;
+  min-width: 0;
+  container-type: size;
 }
 .traylabel {
   font-size: .58rem;
@@ -347,17 +409,27 @@ main {
   outline-offset: -2px;
 }
 
+/* The turn's slot: dice while a roll is live, the take-or-drop decision
+   while a double stands. A fixed height either way, so neither state's
+   arrival moves anything else on the page. */
+.play {
+  width: 100%;
+  min-height: 2.4rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
 /* The dice, one row under the board. */
 #dice {
   display: flex;
   align-items: center;
   justify-content: center;
   gap: .6rem;
-  min-height: 2.2rem;
 }
 .die {
-  width: 2rem;
-  height: 2rem;
+  width: 1.9rem;
+  height: 1.9rem;
   border-radius: .4rem;
   background: var(--dice-face);
   color: var(--dice-ink);
@@ -370,10 +442,11 @@ main {
 }
 .die.spent { opacity: .35; }
 
-/* The controls. */
+/* The controls: one line, always. Buttons shrink before the row ever wraps,
+   because a second line of buttons is exactly the reflow this layout exists
+   to end. */
 .controls {
   display: flex;
-  flex-wrap: wrap;
   justify-content: center;
   gap: .4rem;
   width: 100%;
@@ -384,7 +457,7 @@ button {
   font-size: .85rem;
   font-weight: 600;
   min-height: 44px;
-  padding: .3rem .9rem;
+  padding: .3rem .7rem;
   color: var(--fg);
   background: var(--surface-2);
   border: 1px solid var(--line-strong);
@@ -392,6 +465,9 @@ button {
   cursor: pointer;
   touch-action: manipulation;
   transition: filter .15s;
+  white-space: nowrap;
+  flex: 0 1 auto;
+  min-width: 0;
 }
 button.primary {
   color: var(--accent-ink);
@@ -443,6 +519,80 @@ button:disabled {
   .num, .traylabel { color: rgb(0 0 0 / 45%); }
   .tray { background: rgb(0 0 0 / 12%); }
   .tray span:last-child { color: var(--fg); }
+}
+
+/* Landscape — or any short, wide window: the board takes the classic wide
+   ratio and the controls leave the column under it for a panel beside it.
+   This is the "put them to the side" arrangement: on a phone turned
+   sideways the height is scarce, and a column of controls under the board
+   would eat exactly the pixels the board needed. The side panel keeps the
+   play slot and the controls stacked, centred vertically, where a thumb
+   already is. */
+@media (orientation: landscape) {
+  :root {
+    --board-ratio: 1.4;
+  }
+
+  .stage {
+    flex-direction: row;
+    align-items: center;
+    justify-content: center;
+    gap: .6rem;
+  }
+
+  .board-wrap {
+    flex: 1 1 0;
+    min-width: 0;
+    height: 100%;
+  }
+
+  .side {
+    flex: 0 0 auto;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: center;
+    gap: .5rem;
+    max-width: 11rem;
+  }
+
+  .controls {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .controls button { width: 100%; }
+  #decision { justify-content: stretch; }
+  #decision button { flex: 1 1 auto; }
+}
+
+/* Portrait, any width: five controls in one row are kept by scaling the
+   buttons down together — a clipped button reads as a broken app, a compact
+   one reads as a phone. Landscape needs none of this: its controls live in
+   a side panel stacked vertically. */
+@media (orientation: portrait) {
+  button {
+    font-size: .78rem;
+    min-height: 40px;
+    padding: .2rem .45rem;
+    border-radius: .4rem;
+  }
+  .controls { gap: .3rem; }
+  .die { width: 1.7rem; height: 1.7rem; font-size: .95rem; }
+  .play { min-height: 2.1rem; }
+}
+
+/* Narrow portrait additionally stacks the status line: the match score
+   moves under it instead of both fighting for the width and wrapping mid
+   sentence. */
+@media (max-width: 30rem) and (orientation: portrait) {
+  .topbar {
+    flex-direction: column;
+    align-items: center;
+    gap: 0;
+  }
+  #status { font-size: .92rem; text-align: center; text-wrap: balance; }
+  #match { font-size: .72rem; }
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -31,12 +31,22 @@
     <p id="match" class="muted">match 0 : 0</p>
   </header>
 
-  <!-- The board, in the orientation of the standard diagram: each row of six
-       points is one quadrant, the bar runs down the middle, and the trays sit
-       at the right edge — White's at the bottom right, Black's at the top
-       right. White's checkers travel the top row towards the bar and down;
-       Black's travel the bottom row towards the bar and up. -->
-  <div class="board">
+  <!-- The stage owns everything under the status line. In portrait it is a
+       column: the board centred in the space left over, the dice and the
+       controls beneath it. In landscape the stylesheet turns it into a row
+       and the controls move to the panel beside the board, so a short screen
+       never has to choose between board height and reachable buttons. -->
+  <div class="stage">
+    <!-- The board wrap centres the board and gives it its size budget: the
+         board itself keeps a fixed ratio, so its height and width agree
+         instead of one stretching after the other. -->
+    <div class="board-wrap">
+      <!-- The board, in the orientation of the standard diagram: each row of six
+           points is one quadrant, the bar runs down the middle, and the trays sit
+           at the right edge — White's at the bottom right, Black's at the top
+           right. White's checkers travel the top row towards the bar and down;
+           Black's travel the bottom row towards the bar and up. -->
+      <div class="board">
     <div class="points row-a">
       <div class="point" id="point-13"><span class="num">13</span><div class="checkers"></div></div>
       <div class="point" id="point-14"><span class="num">14</span><div class="checkers"></div></div>
@@ -79,26 +89,41 @@
       <div class="point" id="point-1"><span class="num">1</span><div class="checkers"></div></div>
     </div>
     <div class="tray" id="tray-white"><span class="traylabel">off</span><span id="off-white">0</span></div>
-  </div>
+      </div>
+    </div>
 
-  <!-- The dice of the turn, spent faces dimmed. -->
-  <div id="dice" aria-hidden="true"></div>
+    <!-- The side panel: the play slot and the controls. Portrait stacks it
+         under the board; landscape's stylesheet puts it beside the board, so
+         a short screen never trades board height for reachable buttons. -->
+    <div class="side">
+      <!-- One slot for everything the turn is doing: the dice when a roll is in
+           motion, the take-or-drop decision when a double is standing. They are
+           mutually exclusive states, and sharing a fixed-height slot is what
+           keeps the page from reflowing when either appears. -->
+      <div class="play">
+        <!-- The dice of the turn, spent faces dimmed. -->
+        <div id="dice" aria-hidden="true"></div>
 
-  <!-- The controls. Roll lives here rather than on the board so one control
-       works for either player; Undo and Confirm apply to the turn in motion. -->
-  <div class="controls">
-    <button id="action-roll" type="button" class="primary">Roll</button>
-    <button id="action-undo" type="button" disabled>Undo</button>
-    <button id="action-confirm" type="button" disabled>Confirm</button>
-    <button id="action-resign" type="button">Resign</button>
-    <button id="action-next" type="button" class="primary" hidden>New game</button>
-    <button id="action-reset" type="button" hidden>Reset match</button>
-  </div>
+        <!-- The take/drop decision, shown only while a double is standing. -->
+        <div id="decision" class="decision" hidden>
+          <button id="action-take" type="button" class="primary">Take</button>
+          <button id="action-drop" type="button">Drop</button>
+        </div>
+      </div>
 
-  <!-- The take/drop decision, shown only while a double is standing. -->
-  <div id="decision" class="decision" hidden>
-    <button id="action-take" type="button" class="primary">Take</button>
-    <button id="action-drop" type="button">Drop</button>
+      <!-- The controls. Roll lives here rather than on the board so one control
+           works for either player; Undo and Confirm apply to the turn in motion.
+           The row is fixed at one line: buttons shrink to fit rather than wrap,
+           so the layout never reflows mid-game. -->
+      <div class="controls">
+        <button id="action-roll" type="button" class="primary">Roll</button>
+        <button id="action-undo" type="button" disabled>Undo</button>
+        <button id="action-confirm" type="button" disabled>Confirm</button>
+        <button id="action-resign" type="button">Resign</button>
+        <button id="action-next" type="button" class="primary" hidden>New game</button>
+        <button id="action-reset" type="button" hidden>Reset match</button>
+      </div>
+    </div>
   </div>
 
   <p id="error" role="alert" hidden></p>

@@ -664,12 +664,16 @@ fn visible_text(page: &str) -> String {
 #[test]
 fn the_board_contains_its_whole_quadrant_grid() {
     let page = shell();
+    // The board now lives inside a centring `board-wrap`, so the segment
+    // under test is the wrap: from its own opening tag to the side panel
+    // that follows it. That keeps the balance count over the whole board —
+    // the wrap's closer included — which is the point of the test.
     let start = page
-        .find("<div class=\"board\">")
-        .expect("the shell declares the board");
+        .find("<div class=\"board-wrap\">")
+        .expect("the shell declares the board wrap");
     let end = page[start..]
-        .find("<!-- The dice")
-        .expect("the dice row follows the board");
+        .find("<!-- The side panel")
+        .expect("the side panel follows the board");
     let board = &page[start..start + end];
 
     let open_tags = board.matches("<div").count();
