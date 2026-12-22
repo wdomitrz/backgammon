@@ -1149,12 +1149,15 @@ fn the_scope_is_a_relative_directory_shared_with_the_worker() {
 /// The digest is the original template's, recorded so that an "improved" icon
 /// is a deliberate act with a visible diff rather than a silent one.
 ///
-/// Deliberately changed once, on 2026-10-01: the file had carried the original
+/// Deliberately changed twice. On 2026-10-01 the file had carried the original
 /// template's `P` glyph in dark `#434343`, and three bars in a mid grey replaced
-/// it. The pin is the mechanism working as intended — a red test, a visible
-/// diff, a reason — so it stays, and the reason moves here with the change
-/// rather than being left in a commit message to rot.
-const ICON_SHA256: &str = "4f4f32730eed4ac4aba7f215e7b35ffc5511af22964a423d4c758722e6474129";
+/// it. On 2026-12-22 the board-and-triangles frame was redrawn: it filled 75%
+/// of the canvas and Android's mask cropped it in the corners, so it now spans
+/// 320 of 512 — 62.5%, the family's proportion, inside the maskable safe zone.
+/// The pin is the mechanism working as intended — a red test, a visible diff, a
+/// reason — so it stays, and the reason moves here with the change rather than
+/// being left in a commit message to rot.
+const ICON_SHA256: &str = "d1906c6b369f06d1342286dab3f6739c0e924aad9f5dff376e5957ef71764dc1";
 
 #[test]
 fn the_icon_is_the_committed_svg() {

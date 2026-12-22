@@ -239,7 +239,9 @@ jobs:
           #
           # The digest is the author's original, and it is deliberately changed
           # when the icon is: on 2026-10-01 the `P` glyph gave way to three bars
-          # in a mid grey. It must equal ICON_SHA256 in tests/shell.rs -- the
+          # in a mid grey, and on 2026-12-22 the board was redrawn to 62.5% of
+          # the canvas so Android's mask stops clipping its corners. It must
+          # equal ICON_SHA256 in tests/shell.rs -- the
           # same value in two places, asserted equal by
           # `both_workflows_pin_the_icon_the_repository_still_has`. When you
           # change the icon, change it in this workflow, in that workflow, and in
@@ -250,7 +252,7 @@ jobs:
               published = handle.read()
           assert published == source, "dist/icon.svg is not the committed icon"
           assert hashlib.sha256(source).hexdigest() == (
-              "4f4f32730eed4ac4aba7f215e7b35ffc5511af22964a423d4c758722e6474129"
+              "d1906c6b369f06d1342286dab3f6739c0e924aad9f5dff376e5957ef71764dc1"
           ), "assets/icon.svg is no longer the author's original"
           print("  ok   dist/icon.svg is the committed icon")
 

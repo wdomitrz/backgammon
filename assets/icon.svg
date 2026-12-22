@@ -2,6 +2,16 @@
   <!-- A backgammon board, seen flat: the frame, and two triangles pointing at
        each other across the bar — the shape nobody mistakes for anything else.
 
+       The drawing sits inside the maskable safe zone. Android crops an
+       installed app's icon with whatever mask the launcher uses — a circle, a
+       squircle, a rounded square — and only the middle 80% of the image is
+       guaranteed to survive it, so anything drawn up to the edges loses its
+       edges. The first version of this file filled 75% of the canvas and read
+       as too big on Android for exactly that reason. The frame below spans
+       320 of 512 — 62.5%, the proportion the family uses — which leaves room
+       for the mask, for the launcher's own padding, and for the board to read
+       as a whole board rather than as a clipped rectangle.
+
        One colour, `#444444`, on a transparent ground — the whole family's icon
        colour. A single static icon is drawn on surfaces it cannot know: the
        app's own light and dark backgrounds, and whatever wallpaper sits behind
@@ -12,13 +22,14 @@
        `build.rs` rasterizes the 192 and 512 install PNGs from this file, so
        this is the icon and the PNGs are derived output. -->
   <g fill="#444444">
-    <!-- The frame, as four bars so every fill in the file is the one colour. -->
-    <rect x="64" y="64" width="384" height="36"/>
-    <rect x="64" y="412" width="384" height="36"/>
-    <rect x="64" y="64" width="36" height="384"/>
-    <rect x="412" y="64" width="36" height="384"/>
+    <!-- The frame, as four bars so every fill in the file is the one colour.
+         320 square, centred in 512: 96 to 416, bars 30 thick. -->
+    <rect x="96" y="96" width="320" height="30"/>
+    <rect x="96" y="386" width="320" height="30"/>
+    <rect x="96" y="96" width="30" height="320"/>
+    <rect x="386" y="96" width="30" height="320"/>
     <!-- Two triangles, one from each rim, the bar's gap between them. -->
-    <path d="M128 128 L224 128 L176 272 Z"/>
-    <path d="M288 384 L384 384 L336 240 Z"/>
+    <path d="M150 149 L230 149 L190 269 Z"/>
+    <path d="M282 363 L362 363 L322 243 Z"/>
   </g>
 </svg>
