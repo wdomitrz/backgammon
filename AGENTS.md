@@ -67,10 +67,19 @@ in the main worktree (see `release-a-pwa-repo-with-cobalt` notes) and check
   rule; exact and overshoot bear-offs; cube with take/drop; gammon and
   backgammon settle; a compact `to_stored`/`from_stored` that rejects every
   malformed input and starts fresh instead of crashing. 29 unit tests.
+- `link.rs`: the two-device protocol, plain Rust and host-tested (15 tests):
+  the connection-code format — ICE ufrag/pwd, DTLS SHA-256 fingerprint and
+  IPv4/mDNS candidates packed to ~120 bytes and base64url-encoded (~170
+  characters) — the minimal SDP rebuilt from a code (`sdp_for`), and the one
+  wire message, `State`, which is the engine's own stored string.
+- `rtc.rs`: wasm-only browser side — one `RtcPeerConnection` + data channel,
+  the ICE wait (settles on `complete`, on the null candidate, or after 4s),
+  and the code exchange. No DOM.
 - `ui.rs`: the browser layer and the only DOM access. Renders the whole page
   from `Readout` + the legal-play lists every state change; one `act` path
-  mutates, renders, persists. The service-worker plumbing (register with an
-  explicit scope, ask-and-reload updates, stale-registration release) is the
+  mutates, renders, persists, and (linked) sends the whole state to the
+  other device. The service-worker plumbing (register with an explicit
+  scope, ask-and-reload updates, stale-registration release) is the
   template's, unchanged in shape.
 - `ui.html`: the shell. 24 point divs, two bar stacks, two trays, the cube
   button, the dice row, controls, the take/drop decision. One script tag,
@@ -91,6 +100,23 @@ in the main worktree (see `release-a-pwa-repo-with-cobalt` notes) and check
   worker's allowlist, the workflow assertions (generator version from the
   lock, master-and-not-fork deploy gate, artifact handoff, icon digest,
   skipWaiting inside the message handler).
+
+## Two devices
+
+- **One message, the whole match.** Whoever acts sends `link::state_of` (the
+  engine's stored string) and the other device adopts it whole; the stored
+  parser re-validates every field, so a corrupt or half-understood message
+  is refused and the old state stays. There is no host authority and no
+  request/answer round trip — backgammon is turn-based, so only one side can
+  act at a time.
+- **Seats gate the controls.** Host = White, guest = Black (`App::seat`,
+  `App::may_act`). The side not on turn sees its turn controls greyed; the
+  opening roll is the host's alone (it has no turn owner yet, so two rolls
+  would race); New game and Reset match are the host's; either side may
+  resign at any time (`Game::resign(seat)`), and a standing double is
+  answered only by the seat that must answer it.
+- **A reload loses the link, not the position.** The game is stored locally
+  as usual; a mid-link reload comes back as a shared-board game.
 
 ## Decisions worth remembering
 

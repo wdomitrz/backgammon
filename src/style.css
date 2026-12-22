@@ -523,6 +523,92 @@ button:disabled {
 
 /* The only line below the controls is the failure box, hidden until there is
    something to say. */
+/* The one-to-one connection dialog. Native <dialog>, so the page underneath
+   is inert while it is open and Escape closes it without a listener. */
+.link {
+  width: min(100% - 1rem, 30rem);
+  max-height: calc(100dvh - 1rem);
+  margin: auto;
+  padding: .8rem;
+  border: 1px solid var(--line-strong);
+  border-radius: .6rem;
+  background: var(--surface);
+  color: var(--fg);
+  font: inherit;
+  font-size: .84rem;
+}
+
+.link::backdrop {
+  background: rgb(0 0 0 / 55%);
+}
+
+.link-title {
+  margin: 0 0 .35rem;
+  font-size: .95rem;
+  font-weight: 650;
+}
+
+#link-status {
+  margin: 0 0 .5rem;
+  min-height: 1.2em;
+  color: var(--muted);
+  font-size: .78rem;
+}
+
+.link-row {
+  display: flex;
+  gap: .35rem;
+  flex-wrap: wrap;
+}
+
+.link-block {
+  display: flex;
+  flex-direction: column;
+  gap: .3rem;
+  margin: .55rem 0;
+}
+
+.link-label {
+  color: var(--muted);
+  font-size: .72rem;
+  font-weight: 600;
+}
+
+.link textarea {
+  width: 100%;
+  padding: .4rem;
+  background: var(--bg);
+  color: var(--fg);
+  border: 1px solid var(--line-strong);
+  border-radius: .45rem;
+  font-family: var(--mono);
+  font-size: .72rem;
+  line-height: 1.3;
+  resize: none;
+  word-break: break-all;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.link button {
+  min-height: 44px;
+  margin: 0;
+  padding: .4rem .7rem;
+  color: var(--fg);
+  background: var(--surface-2);
+  border: 1px solid var(--line-strong);
+  border-radius: .5rem;
+  font: inherit;
+  font-size: .8rem;
+  font-weight: 600;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.link button:hover { filter: brightness(1.08); }
+.link button:active { filter: brightness(.92); }
+.link button:disabled { opacity: .42; cursor: default; filter: none; }
+
 #error {
   margin: 0;
   padding-top: .4rem;
@@ -609,10 +695,10 @@ button:disabled {
   button {
     font-size: .78rem;
     min-height: 40px;
-    padding: .2rem .45rem;
+    padding: .2rem .4rem;
     border-radius: .4rem;
   }
-  .controls { gap: .3rem; }
+  .controls { gap: .2rem; }
   .die { width: 1.7rem; height: 1.7rem; font-size: .95rem; }
   .play { min-height: 2.1rem; }
 }

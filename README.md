@@ -2,10 +2,14 @@
 // AGPL License
 # Backgammon
 
-Backgammon for two players on one device: a full-rules board with the
-doubling cube, a running match score, and offline play. All the logic, state
-and rendering are Rust; the HTML is a static shell; `cargo build` writes a
-publishable site into `dist/`.
+Backgammon for two players on one device, or on two: a full-rules board
+with the doubling cube, a running match score, and offline play. Two people
+with their own phones or laptops can also play each other directly, without
+an account and without a server of this app's: press **Link game**, swap one
+short code each way through whatever chat they already share, and the two
+browsers talk to each other. All the logic, state and rendering are Rust;
+the HTML is a static shell; `cargo build` writes a publishable site into
+`dist/`.
 
 ## Rules
 
@@ -55,9 +59,35 @@ back one at a time; Confirm passes the dice once everything playable is
 spent. The cube button offers the double before you roll; the other player
 takes or drops. The game, the cube and the match score survive a reload.
 
+## Two devices
+
+**Link game** opens a panel with two choices. The first player taps **Create
+a game code**: a short code appears, with a **Copy code** button, to send to
+the other player by message or email. The second player taps **I have a
+code**, pastes it in, and gets a code of their own to send back. The first
+player pastes that into the same panel and taps **Connect**. The panel then
+says who plays which colour; close it and the board is live on both sides.
+
+The first player plays White and the second Black. The first player rolls
+the opening roll; after that each device may only act on its own turn — a
+roll, a move, a confirm, a double, or the take/drop answer to a double — and
+the other device's controls for that turn sit greyed. Either player may
+resign at any time. New game and Reset match belong to the first player.
+Every change goes straight from the acting device to the other as the whole
+match, so both boards, the cube and the score always agree.
+
+The game travels directly between the two browsers over an encrypted
+peer-to-peer connection, so there is no server in the middle and no account
+to make. A public STUN server is asked only for each device's address; if it
+cannot answer, the two devices on the same network still connect. Connection
+codes are under 180 characters, and they are made for one game: closing the
+page ends the connection.
+
 ## Layout
 
     src/game.rs            the rules: board, dice, cube, score, storage
+    src/link.rs            the two-device protocol: the code format, the message
+    src/rtc.rs             the browser side of the link (wasm only)
     src/ui.rs              the browser layer: the only file that touches the DOM
     src/ui.html            the static shell: the board, ids, one script tag
     src/style.css          the family palette and the board's own colours

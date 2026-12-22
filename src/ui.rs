@@ -13,6 +13,7 @@
 //! module runs the app.
 
 use std::cell::RefCell;
+use std::fmt::Write as _;
 use std::rc::Rc;
 
 use wasm_bindgen::prelude::*;
@@ -21,6 +22,8 @@ use wasm_bindgen_futures::{spawn_local, JsFuture};
 use web_sys::{Document, Element, HtmlButtonElement, Window};
 
 use crate::game::{Game, Origin, Phase, Player, Point, Target, STORAGE_KEY};
+use crate::link;
+use crate::rtc::Transport;
 
 /// The app's mutable state: the game, plus which checker is picked up.
 ///
@@ -34,6 +37,77 @@ type State = Rc<RefCell<App>>;
 struct App {
     game: Game,
     selected: Option<Origin>,
+    /// The direct link to the other player's device, when there is one.
+    link: Link,
+}
+
+/// Which end of a direct link this page is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Role {
+    /// The page that made the offer. It plays White.
+    Host,
+    /// The page that answered. It plays Black.
+    Guest,
+}
+
+/// The link this page has, if any.
+struct Link {
+    role: Option<Role>,
+    transport: Option<Rc<Transport>>,
+    connected: bool,
+}
+
+impl Link {
+    const fn none() -> Self {
+        Self {
+            role: None,
+            transport: None,
+            connected: false,
+        }
+    }
+}
+
+impl App {
+    /// The colour this device plays, or `None` on a shared board where the
+    /// two players take turns at the same screen.
+    fn seat(&self) -> Option<Player> {
+        match self.link.role {
+            Some(Role::Host) => Some(Player::White),
+            Some(Role::Guest) => Some(Player::Black),
+            None => None,
+        }
+    }
+
+    /// Whether this device may act now: no link (shared board), or the turn
+    /// belongs to this device's seat — which for a standing double means the
+    /// side that must answer it. The opening roll is the host's: it has no
+    /// turn owner yet (the roll decides that), so only one device may make
+    /// it or the two rolls would race to overwrite each other.
+    fn may_act(&self) -> bool {
+        let Some(seat) = self.seat() else {
+            return true;
+        };
+        if self.game.awaiting_start() {
+            return self.link.role == Some(Role::Host);
+        }
+        if let Some((doubler, _)) = self.game.offer() {
+            return doubler.opponent() == seat;
+        }
+        self.game.turn() == seat
+    }
+
+    /// Whether the link is up and messages can be sent.
+    fn linked(&self) -> bool {
+        self.link.connected && self.link.transport.is_some()
+    }
+
+    /// Send `text` over the link if there is an open one.
+    fn send(&self, text: &str) -> bool {
+        match &self.link.transport {
+            Some(transport) if self.link.connected => transport.send(text),
+            _ => false,
+        }
+    }
 }
 
 /// The scope this app's worker is registered for.
@@ -64,6 +138,7 @@ pub fn start() -> Result<(), JsValue> {
     let state: State = Rc::new(RefCell::new(App {
         game: load(&window),
         selected: None,
+        link: Link::none(),
     }));
 
     render(&document, &state);
@@ -121,6 +196,13 @@ where
     if changed {
         render(document, state);
         store(window, &state.borrow().game);
+        // Over a link the acting device tells the other one the whole match
+        // as it stands now; the other side adopts it.
+        let app = state.borrow();
+        if app.linked() {
+            let message = link::state_of(&app.game).to_text();
+            let _ = app.send(&message);
+        }
     }
 }
 
@@ -152,7 +234,15 @@ fn render(document: &Document, state: &State) {
     };
     let off_is_target = targets.contains(&Target::Off);
 
-    set_text(document, "status", &readout.status);
+    // The state line: the engine's own words, plus the seat this device is
+    // playing when the match is linked, so each player can tell whose turn
+    // the words are about.
+    let mut status = readout.status.clone();
+    if let Some(seat) = app.seat() {
+        let _ = write!(status, " — you play {}", seat.name());
+    }
+    set_text(document, "status", &status);
+    let may_act = app.may_act();
     let (black_games, black_points, white_games, white_points) = readout.score;
     set_text(
         document,
@@ -255,7 +345,10 @@ fn render(document: &Document, state: &State) {
         }
     }
 
-    // The controls, greyed from the state and never from the DOM.
+    // The controls, greyed from the state and never from the DOM. Across a
+    // link the controls that belong to the turn are only live on the device
+    // whose turn it is: the other device sees them greyed rather than
+    // acting out of turn.
     if let Some(roll) = button(document, "action-roll") {
         let label = if game.awaiting_start() {
             "Roll for start"
@@ -263,28 +356,44 @@ fn render(document: &Document, state: &State) {
             "Roll"
         };
         roll.set_text_content(Some(label));
-        roll.set_disabled(!readout.can_roll);
+        roll.set_disabled(!(readout.can_roll && may_act));
     }
     if let Some(undo) = button(document, "action-undo") {
-        undo.set_disabled(!readout.can_undo);
+        undo.set_disabled(!(readout.can_undo && may_act));
     }
     if let Some(confirm) = button(document, "action-confirm") {
-        confirm.set_disabled(!readout.can_confirm);
+        confirm.set_disabled(!(readout.can_confirm && may_act));
     }
     if let Some(resign) = button(document, "action-resign") {
+        // Resigning is not a turn action: a player may give up at any time.
         resign.set_hidden(readout.can_next_game);
     }
+    // Starting the next game and resetting the match belong to the host: on
+    // a link the guest would otherwise see a control that does nothing.
+    let manages = app.link.role != Some(Role::Guest);
     if let Some(next) = button(document, "action-next") {
-        next.set_hidden(!readout.can_next_game);
+        next.set_hidden(!readout.can_next_game || !manages);
+        next.set_disabled(!manages);
     }
     if let Some(reset) = button(document, "action-reset") {
-        reset.set_hidden(game.untouched());
+        reset.set_hidden(game.untouched() || !manages);
+        reset.set_disabled(!manages);
+    }
+    if let Some(cube) = button(document, "cube") {
+        cube.set_disabled(!(readout.can_double && may_act));
     }
 
-    // The take-or-drop decision, only while a double stands.
+    // The take-or-drop decision, only while a double stands — and only on
+    // the device that has to answer it.
     set_hidden(document, "decision", readout.must_answer.is_none());
     if let Some((_, value)) = readout.offer {
         set_text(document, "action-take", &format!("Take {value}"));
+    }
+    if let Some(answer) = button(document, "action-take") {
+        answer.set_disabled(!may_act);
+    }
+    if let Some(answer) = button(document, "action-drop") {
+        answer.set_disabled(!may_act);
     }
 }
 
@@ -448,9 +557,20 @@ fn bind(window: &Window, document: &Document, state: &State) {
         (
             "action-resign",
             Box::new(|app: &mut App| {
+                // A shared board resigns the side to move, which is the one
+                // holding the checkers; a linked device resigns its own seat,
+                // even when the other side is to move.
+                let Some(seat) = app.seat() else {
+                    app.selected = None;
+                    let turn = app.game.turn();
+                    let _ = app.game.resign(turn);
+                    return;
+                };
+                if !app.linked() {
+                    return;
+                }
                 app.selected = None;
-                let turn = app.game.turn();
-                let _ = app.game.resign(turn);
+                let _ = app.game.resign(seat);
             }),
         ),
         (
@@ -495,14 +615,436 @@ fn bind(window: &Window, document: &Document, state: &State) {
         let state = Rc::clone(state);
         let document = Rc::clone(&document);
         let window = Rc::clone(&window);
+        let gated = !matches!(id, "action-resign" | "action-next" | "action-reset");
+        let host_only = matches!(id, "action-next" | "action-reset");
         let handler = Closure::<dyn FnMut()>::new(move || {
             act(&document, &window, &state, |app| {
+                if gated && !app.may_act() {
+                    return false;
+                }
+                if host_only && app.link.role == Some(Role::Guest) {
+                    return false;
+                }
                 mutate(app);
                 true
             });
         });
         listen(&node, handler);
     }
+
+    bind_link(&window, &document, state);
+}
+
+/// Bind the link dialog's controls and the button that opens it.
+///
+/// The dialog is a small copy-paste exchange: the host makes a code, the
+/// guest answers it with one of their own, the host pastes that back, and
+/// the channel opens. Every step writes its status line into
+/// `#link-status` and shows the one block of the dialog that step needs.
+fn bind_link(window: &Rc<Window>, document: &Rc<Document>, state: &State) {
+    // The button that opens the dialog.
+    if let Some(node) = element(document, "link-open") {
+        let document = Rc::clone(document);
+        let state = Rc::clone(state);
+        let handler = Closure::<dyn FnMut()>::new(move || {
+            let connected = state.borrow().linked();
+            let status = if connected {
+                "Already connected. Each player moves their own checkers."
+            } else {
+                "Create a code to invite the other player, or enter the code they sent you."
+            };
+            link_panel(&document, status, None, None, Some(true));
+            if let Some(dialog) = dialog(&document) {
+                let _ = dialog.show_modal();
+            }
+        });
+        listen(&node, handler);
+    }
+
+    if let Some(node) = element(document, "link-close") {
+        let document = Rc::clone(document);
+        let handler = Closure::<dyn FnMut()>::new(move || {
+            if let Some(dialog) = dialog(&document) {
+                dialog.close();
+            }
+        });
+        listen(&node, handler);
+    }
+
+    if let Some(node) = element(document, "link-create") {
+        let document = Rc::clone(document);
+        let state = Rc::clone(state);
+        let window = Rc::clone(window);
+        let handler = Closure::<dyn FnMut()>::new(move || {
+            start_host(&document, &state, &window);
+        });
+        listen(&node, handler);
+    }
+
+    if let Some(node) = element(document, "link-join") {
+        let document = Rc::clone(document);
+        let state = Rc::clone(state);
+        let window = Rc::clone(window);
+        let handler = Closure::<dyn FnMut()>::new(move || {
+            start_guest(&document, &state, &window);
+        });
+        listen(&node, handler);
+    }
+
+    if let Some(node) = element(document, "link-copy") {
+        let document = Rc::clone(document);
+        let handler = Closure::<dyn FnMut()>::new(move || {
+            let Some(code) = text_area(&document, "link-code") else {
+                return;
+            };
+            let value = code.value();
+            if value.is_empty() {
+                return;
+            }
+            code.select();
+            let Some(window) = web_sys::window() else {
+                return;
+            };
+            let navigator = window.navigator();
+            let promise = navigator.clipboard().write_text(&value);
+            let document = Rc::clone(&document);
+            spawn_local(async move {
+                if JsFuture::from(promise).await.is_err() {
+                    set_text(
+                        &document,
+                        "link-status",
+                        "Could not copy automatically — the code is selected, copy it by hand.",
+                    );
+                    if let Some(code) = text_area(&document, "link-code") {
+                        code.select();
+                    }
+                } else {
+                    set_text(
+                        &document,
+                        "link-status",
+                        "Code copied. Send it to the other player.",
+                    );
+                }
+            });
+        });
+        listen(&node, handler);
+    }
+
+    if let Some(node) = element(document, "link-send") {
+        let document = Rc::clone(document);
+        let state = Rc::clone(state);
+        let handler = Closure::<dyn FnMut()>::new(move || {
+            let Some(entry) = text_area(&document, "link-entry") else {
+                return;
+            };
+            let code = entry.value().trim().to_owned();
+            if code.is_empty() {
+                return;
+            }
+            accept_code(&document, &state, &code);
+        });
+        listen(&node, handler);
+    }
+}
+
+/// The link dialog element, if the shell has it.
+fn dialog(document: &Document) -> Option<web_sys::HtmlDialogElement> {
+    element(document, "link-dialog")?.dyn_into().ok()
+}
+
+/// A text area the shell promises.
+fn text_area(document: &Document, id: &str) -> Option<web_sys::HtmlTextAreaElement> {
+    element(document, id)?.dyn_into().ok()
+}
+
+/// Write the dialog's current step: its status line, the code block if this
+/// step shows one, the paste block if it asks for one, and the start row.
+fn link_panel(
+    document: &Document,
+    status: &str,
+    code: Option<(&str, &str)>,
+    paste: Option<(&str, &str)>,
+    start: Option<bool>,
+) {
+    set_text(document, "link-status", status);
+    if let Some(visible) = start {
+        set_hidden(document, "link-start", !visible);
+    }
+    match code {
+        Some((label, text)) => {
+            set_text(document, "link-show-label", label);
+            if let Some(area) = text_area(document, "link-code") {
+                area.set_value(text);
+            }
+            set_hidden(document, "link-show", false);
+        }
+        None => {
+            if let Some(area) = text_area(document, "link-code") {
+                area.set_value("");
+            }
+            set_hidden(document, "link-show", true);
+        }
+    }
+    match paste {
+        Some((label, action)) => {
+            set_text(document, "link-paste-label", label);
+            if let Some(button) = button(document, "link-send") {
+                button.set_text_content(Some(action));
+            }
+            set_hidden(document, "link-paste", false);
+        }
+        None => {
+            if let Some(area) = text_area(document, "link-entry") {
+                area.set_value("");
+            }
+            set_hidden(document, "link-paste", true);
+        }
+    }
+}
+
+/// Host: make the offer, wait for its candidates, show the code.
+fn start_host(document: &Document, state: &State, window: &Rc<Window>) {
+    link_panel(document, "Preparing a code…", None, None, Some(false));
+    let weak = Rc::downgrade(state);
+    let document_message = Rc::new(document.clone());
+    let window_message = Rc::clone(window);
+    let document_open = Rc::new(document.clone());
+    let state_open = Rc::clone(state);
+    let window_open = Rc::clone(window);
+    let document_closed = Rc::new(document.clone());
+    let transport = Transport::host(
+        Rc::new(move |text: String| {
+            if let Some(state) = weak.upgrade() {
+                on_message(&document_message, &state, &window_message, &text);
+            }
+        }),
+        Rc::new(move || {
+            on_open(&document_open, &state_open, &window_open);
+        }),
+        Rc::new(move || {
+            set_text(
+                &document_closed,
+                "link-status",
+                "The other device disconnected.",
+            );
+        }),
+    );
+    let transport = match transport {
+        Ok(transport) => Rc::new(transport),
+        Err(error) => {
+            warn("could not start the connection", &error);
+            link_panel(
+                document,
+                "This browser could not open a connection.",
+                None,
+                None,
+                Some(true),
+            );
+            return;
+        }
+    };
+    {
+        let mut app = state.borrow_mut();
+        if let Some(previous) = &app.link.transport {
+            previous.close();
+        }
+        app.link = Link {
+            role: Some(Role::Host),
+            transport: Some(Rc::clone(&transport)),
+            connected: false,
+        };
+    }
+    let document = Rc::new(document.clone());
+    spawn_local(async move {
+        match transport.offer().await {
+            Ok(code) => {
+                link_panel(
+                    &document,
+                    "Send this code to the other player. Then paste the code they send back.",
+                    Some(("Your code", &code)),
+                    Some(("The code they send back", "Connect")),
+                    Some(false),
+                );
+            }
+            Err(error) => {
+                warn("could not make a connection code", &error);
+                link_panel(
+                    &document,
+                    "Could not make a code. Try again.",
+                    None,
+                    None,
+                    Some(true),
+                );
+            }
+        }
+    });
+}
+
+/// Guest: make the joiner's connection and show the box for the host's code.
+fn start_guest(document: &Document, state: &State, window: &Rc<Window>) {
+    let weak = Rc::downgrade(state);
+    let document_message = Rc::new(document.clone());
+    let window_message = Rc::clone(window);
+    let document_open = Rc::new(document.clone());
+    let state_open = Rc::clone(state);
+    let window_open = Rc::clone(window);
+    let document_closed = Rc::new(document.clone());
+    let transport = Transport::guest(
+        Rc::new(move |text: String| {
+            if let Some(state) = weak.upgrade() {
+                on_message(&document_message, &state, &window_message, &text);
+            }
+        }),
+        Rc::new(move || {
+            on_open(&document_open, &state_open, &window_open);
+        }),
+        Rc::new(move || {
+            set_text(
+                &document_closed,
+                "link-status",
+                "The other device disconnected.",
+            );
+        }),
+    );
+    let transport = match transport {
+        Ok(transport) => Rc::new(transport),
+        Err(error) => {
+            warn("could not start the connection", &error);
+            link_panel(
+                document,
+                "This browser could not open a connection.",
+                None,
+                None,
+                Some(true),
+            );
+            return;
+        }
+    };
+    {
+        let mut app = state.borrow_mut();
+        if let Some(previous) = &app.link.transport {
+            previous.close();
+        }
+        app.link = Link {
+            role: Some(Role::Guest),
+            transport: Some(Rc::clone(&transport)),
+            connected: false,
+        };
+    }
+    link_panel(
+        document,
+        "Paste the code you were sent.",
+        None,
+        Some(("The code you were sent", "Connect")),
+        Some(false),
+    );
+}
+
+/// Take the code in the paste box.
+///
+/// A host pastes the guest's answer code and the connection is complete; a
+/// guest pastes the host's offer code and gets back the answer code to send.
+fn accept_code(document: &Document, state: &State, code: &str) {
+    let code = code.to_owned();
+    let (role, transport) = {
+        let app = state.borrow();
+        (app.link.role, app.link.transport.clone())
+    };
+    let Some(transport) = transport else {
+        return;
+    };
+    let document = Rc::new(document.clone());
+    match role {
+        Some(Role::Host) => {
+            spawn_local(async move {
+                match transport.accept(&code).await {
+                    Ok(()) => set_text(&document, "link-status", "Connecting…"),
+                    Err(error) => {
+                        warn("could not use that code", &error);
+                        set_text(
+                            &document,
+                            "link-status",
+                            "That is not a code from the other player. Check it and try again.",
+                        );
+                    }
+                }
+            });
+        }
+        Some(Role::Guest) => {
+            spawn_local(async move {
+                match transport.answer(&code).await {
+                    Ok(answer) => {
+                        link_panel(
+                            &document,
+                            "Send this code back to the other player. The game connects when they use it.",
+                            Some(("Your code", &answer)),
+                            None,
+                            Some(false),
+                        );
+                    }
+                    Err(error) => {
+                        warn("could not use that code", &error);
+                        set_text(
+                            &document,
+                            "link-status",
+                            "That is not a code from the other player. Check it and try again.",
+                        );
+                    }
+                }
+            });
+        }
+        None => {}
+    }
+}
+
+/// The channel opened: both devices are connected.
+fn on_open(document: &Document, state: &State, window: &Window) {
+    let role = {
+        let mut app = state.borrow_mut();
+        app.link.connected = true;
+        app.link.role
+    };
+    let seat = match role {
+        Some(Role::Host) => "White",
+        Some(Role::Guest) => "Black",
+        None => return,
+    };
+    set_text(
+        document,
+        "link-status",
+        &format!("Connected. You play {seat}. Close this and play."),
+    );
+    // The host announces the match as it stands; the guest adopts it.
+    let app = state.borrow();
+    if app.linked() && app.link.role == Some(Role::Host) {
+        let message = link::state_of(&app.game).to_text();
+        let _ = app.send(&message);
+    }
+    drop(app);
+    render(document, state);
+    store(window, &state.borrow().game);
+}
+
+/// One message from the other device.
+fn on_message(document: &Document, state: &State, window: &Window, text: &str) {
+    let Some(message) = link::State::parse(text) else {
+        return;
+    };
+    let rebuilt = message.rebuild();
+    {
+        let mut app = state.borrow_mut();
+        // A state produced by the other device is adopted whole. The only
+        // guard is that this device does not act on a turn that is no longer
+        // anyone's: the engine validated the state's consistency already.
+        if app.game != rebuilt {
+            app.game = rebuilt;
+            app.selected = None;
+        } else {
+            return;
+        }
+    }
+    render(document, state);
+    store(window, &state.borrow().game);
 }
 
 /// A tap on board point `index`.
@@ -511,6 +1053,9 @@ fn bind(window: &Window, document: &Document, state: &State) {
 /// destination plays the largest die that lands there; tapping another
 /// movable checker lifts it instead. Anything else is nothing at all.
 fn point_tapped(app: &mut App, index: u8) -> bool {
+    if !app.may_act() {
+        return false;
+    }
     let Some(point) = Point::new(i16::from(index)) else {
         return false;
     };
@@ -555,7 +1100,7 @@ fn point_tapped(app: &mut App, index: u8) -> bool {
 
 /// A tap on one bar stack: lift, put down, or enter onto a highlight.
 fn bar_tapped(app: &mut App, player: Player) -> bool {
-    if app.game.turn() != player {
+    if app.game.turn() != player || !app.may_act() {
         return false;
     }
     let origin = Origin::Bar;
@@ -586,7 +1131,7 @@ fn bar_tapped(app: &mut App, player: Player) -> bool {
 
 /// A tap on one bear-off tray: bear the lifted checker off.
 fn tray_tapped(app: &mut App, player: Player) -> bool {
-    if app.game.turn() != player {
+    if app.game.turn() != player || !app.may_act() {
         return false;
     }
     let Some(from) = app.selected else {
