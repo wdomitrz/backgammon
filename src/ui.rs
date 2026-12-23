@@ -23,7 +23,7 @@ use web_sys::{Document, Element, HtmlButtonElement, Window};
 
 use crate::game::{Game, Origin, Phase, Player, Point, Target, STORAGE_KEY};
 use crate::link;
-use crate::rtc::Transport;
+use crate::rtc::{Seat, Transport};
 
 /// The app's mutable state: the game, plus which checker is picked up.
 ///
@@ -651,7 +651,7 @@ fn bind_link(window: &Rc<Window>, document: &Rc<Document>, state: &State) {
             let status = if connected {
                 "Already connected. Each player moves their own checkers."
             } else {
-                "Create a code to invite the other player, or enter the code they sent you."
+                "Pick a side to make your code. Both codes can be sent at the same time."
             };
             link_panel(&document, &state, status, None, None, Some(true));
             if let Some(dialog) = dialog(&document) {
@@ -676,7 +676,7 @@ fn bind_link(window: &Rc<Window>, document: &Rc<Document>, state: &State) {
         let state = Rc::clone(state);
         let window = Rc::clone(window);
         let handler = Closure::<dyn FnMut()>::new(move || {
-            start_host(&document, &state, &window);
+            start_side(&document, &state, &window, Role::Host);
         });
         listen(&node, handler);
     }
@@ -686,7 +686,7 @@ fn bind_link(window: &Rc<Window>, document: &Rc<Document>, state: &State) {
         let state = Rc::clone(state);
         let window = Rc::clone(window);
         let handler = Closure::<dyn FnMut()>::new(move || {
-            start_guest(&document, &state, &window);
+            start_side(&document, &state, &window, Role::Guest);
         });
         listen(&node, handler);
     }
@@ -926,12 +926,14 @@ fn link_panel(
     }
 }
 
-/// Host: make the offer, wait for its candidates, show the code.
-fn start_host(document: &Document, state: &State, window: &Rc<Window>) {
+/// Make this side's code: create the peer connection for `role`, make the
+/// offer, wait for its candidates, and show the code to send. Both seats do
+/// this at the same time; neither waits for the other's code.
+fn start_side(document: &Document, state: &State, window: &Rc<Window>, role: Role) {
     link_panel(
         document,
         state,
-        "Preparing a code…",
+        "Preparing your code…",
         None,
         None,
         Some(false),
@@ -943,7 +945,12 @@ fn start_host(document: &Document, state: &State, window: &Rc<Window>) {
     let state_open = Rc::clone(state);
     let window_open = Rc::clone(window);
     let document_closed = Rc::new(document.clone());
-    let transport = Transport::host(
+    let seat = match role {
+        Role::Host => Seat::Host,
+        Role::Guest => Seat::Guest,
+    };
+    let transport = Transport::new(
+        seat,
         Rc::new(move |text: String| {
             if let Some(state) = weak.upgrade() {
                 on_message(&document_message, &state, &window_message, &text);
@@ -981,7 +988,7 @@ fn start_host(document: &Document, state: &State, window: &Rc<Window>) {
             previous.close();
         }
         app.link = Link {
-            role: Some(Role::Host),
+            role: Some(role),
             transport: Some(Rc::clone(&transport)),
             connected: false,
         };
@@ -994,9 +1001,9 @@ fn start_host(document: &Document, state: &State, window: &Rc<Window>) {
                 link_panel(
                     &document,
                     &tapped,
-                    "Send this code to the other player. Then paste the code they send back.",
+                    "Send your code to the other player, and paste the code they send you.",
                     Some(("Your code", &code)),
-                    Some(("The code they send back", "Connect")),
+                    Some(("The code they sent you", "Connect")),
                     Some(false),
                 );
             }
@@ -1015,127 +1022,30 @@ fn start_host(document: &Document, state: &State, window: &Rc<Window>) {
     });
 }
 
-/// Guest: make the joiner's connection and show the box for the host's code.
-fn start_guest(document: &Document, state: &State, window: &Rc<Window>) {
-    let weak = Rc::downgrade(state);
-    let document_message = Rc::new(document.clone());
-    let window_message = Rc::clone(window);
-    let document_open = Rc::new(document.clone());
-    let state_open = Rc::clone(state);
-    let window_open = Rc::clone(window);
-    let document_closed = Rc::new(document.clone());
-    let transport = Transport::guest(
-        Rc::new(move |text: String| {
-            if let Some(state) = weak.upgrade() {
-                on_message(&document_message, &state, &window_message, &text);
-            }
-        }),
-        Rc::new(move || {
-            on_open(&document_open, &state_open, &window_open);
-        }),
-        Rc::new(move || {
-            set_text(
-                &document_closed,
-                "link-status",
-                "The other device disconnected.",
-            );
-        }),
-    );
-    let transport = match transport {
-        Ok(transport) => Rc::new(transport),
-        Err(error) => {
-            warn("could not start the connection", &error);
-            link_panel(
-                document,
-                state,
-                "This browser could not open a connection.",
-                None,
-                None,
-                Some(true),
-            );
-            return;
-        }
-    };
-    {
-        let mut app = state.borrow_mut();
-        if let Some(previous) = &app.link.transport {
-            previous.close();
-        }
-        app.link = Link {
-            role: Some(Role::Guest),
-            transport: Some(Rc::clone(&transport)),
-            connected: false,
-        };
-    }
-    link_panel(
-        document,
-        state,
-        "Paste the code you were sent.",
-        None,
-        Some(("The code you were sent", "Connect")),
-        Some(false),
-    );
-}
-
 /// Take the code in the paste box.
 ///
-/// A host pastes the guest's answer code and the connection is complete; a
-/// guest pastes the host's offer code and gets back the answer code to send.
+/// Both seats do the same thing now: apply the other player's code as the
+/// answer to this side's own offer. Neither waits for the other to go first.
 fn accept_code(document: &Document, state: &State, code: &str) {
     let code = code.to_owned();
-    let (role, transport) = {
-        let app = state.borrow();
-        (app.link.role, app.link.transport.clone())
-    };
+    let transport = state.borrow().link.transport.clone();
     let Some(transport) = transport else {
         return;
     };
     let document = Rc::new(document.clone());
-    let tapped = Rc::clone(state);
-    match role {
-        Some(Role::Host) => {
-            let tapped = Rc::clone(&tapped);
-            spawn_local(async move {
-                match transport.accept(&code).await {
-                    Ok(()) => set_text(&document, "link-status", "Connecting…"),
-                    Err(error) => {
-                        warn("could not use that code", &error);
-                        set_text(
-                            &document,
-                            "link-status",
-                            "That is not a code from the other player. Check it and try again.",
-                        );
-                    }
-                }
-                let _ = tapped;
-            });
+    spawn_local(async move {
+        match transport.accept(&code).await {
+            Ok(()) => set_text(&document, "link-status", "Connecting…"),
+            Err(error) => {
+                warn("could not use that code", &error);
+                set_text(
+                    &document,
+                    "link-status",
+                    "That is not a code from the other player. Check it and try again.",
+                );
+            }
         }
-        Some(Role::Guest) => {
-            spawn_local(async move {
-                match transport.answer(&code).await {
-                    Ok(answer) => {
-                        link_panel(
-                            &document,
-                            &tapped,
-                            "Send this code back to the other player. The game connects when they use it.",
-                            Some(("Your code", &answer)),
-                            None,
-                            Some(false),
-                        );
-                    }
-                    Err(error) => {
-                        warn("could not use that code", &error);
-                        set_text(
-                            &document,
-                            "link-status",
-                            "That is not a code from the other player. Check it and try again.",
-                        );
-                    }
-                }
-            });
-        }
-        None => {}
-    }
+    });
 }
 
 /// The channel opened: both devices are connected.

@@ -67,7 +67,7 @@ in the main worktree (see `release-a-pwa-repo-with-cobalt` notes) and check
   rule; exact and overshoot bear-offs; cube with take/drop; gammon and
   backgammon settle; a compact `to_stored`/`from_stored` that rejects every
   malformed input and starts fresh instead of crashing. 29 unit tests.
-- `link.rs`: the two-device protocol, plain Rust and host-tested (15 tests):
+- `link.rs`: the two-device protocol, plain Rust and host-tested (16 tests):
   the connection-code format — ICE ufrag/pwd, DTLS SHA-256 fingerprint and
   IPv4/mDNS candidates packed to ~120 bytes and base64url-encoded (~170
   characters) — the minimal SDP rebuilt from a code (`sdp_for`), and the one
@@ -100,7 +100,8 @@ in the main worktree (see `release-a-pwa-repo-with-cobalt` notes) and check
   three are asserted equal, so they cannot drift).
 - `tests/shell.rs`: the shell's executable specification — one script tag,
   the loader shape, the nine-file site derived from `build.rs` and the
-  worker's allowlist, the workflow assertions (generator version from the
+  worker's allowlist, the link dialog's side buttons and its parallel
+  code-making path, the workflow assertions (generator version from the
   lock, master-and-not-fork deploy gate, artifact handoff, icon digest,
   skipWaiting inside the message handler).
 
@@ -112,16 +113,20 @@ in the main worktree (see `release-a-pwa-repo-with-cobalt` notes) and check
   is refused and the old state stays. There is no host authority and no
   request/answer round trip — backgammon is turn-based, so only one side can
   act at a time.
-- **The offer withholds host candidates, or the answer loses STUN.** A
-  browser that sees a reachable host address (Chrome's mDNS `.local` name)
-  in the remote offer prunes ICE gathering: it keeps the local path and
-  never asks STUN, so the answerer's code came out with a `.local` name and
-  no public address — fine on one machine, stuck "connecting" between
-  devices. So `sdp_for(.., answering = false)` leaves host candidates out
-  of the rebuilt offer; the guest gathers its own public address and then
-  `link::host_candidates` hands the withheld host candidates to
-  `addIceCandidate` after the answer is set. The answer keeps every
-  candidate. Verified in like two-device network namespaces.
+- **Both codes at once; the DTLS role is fixed by seat.** Each player picks a
+  side (Play White = host, Play Black = guest) and *both* immediately make
+  their own code: each browser creates an offer, gathers, and encodes its
+  endpoints (~120 bytes, base64url, ~171 characters). Neither code depends on
+  the other and neither player waits: a pasted code is applied as the
+  **answer** to this side's offer (`rtc::Transport::accept`), with the far
+  seat's DTLS role — `link::Setup::Active` for the guest (client),
+  `Setup::Passive` for the host (server). Both sides create a data channel;
+  sending goes on this side's own and both channels carry messages.
+- **No withheld host candidates any more.** The earlier sequential flow had
+  to leave host candidates out of the offer because a browser seeing one in
+  a remote *offer* pruned its own gathering (lost STUN, `.local`-only code).
+  Here both sides finish gathering before either code is applied, so the
+  prune cannot happen and the rebuilt answer carries every candidate.
 - **IPv6 candidates are carried too.** Phones are often IPv6-only or
   IPv6-preferred, and dropping IPv6 leaves a device with no reachable
   address at all. The SDP's `c=` line names the family of the first
@@ -129,7 +134,7 @@ in the main worktree (see `release-a-pwa-repo-with-cobalt` notes) and check
 - **Two STUN servers** (Google and Cloudflare) so one being unreachable
   still gets a public address.
 - **The dialog has a Details box.** It shows the connection's own log
-  (candidates, state changes, candidates added later) and ends with the
+  (candidates, state changes) and ends with the
   live states, refreshed every 400 ms while open, with "Copy details" — a
   stuck connection can be reported without a browser console.
 - **Seats gate the controls.** Host = White, guest = Black (`App::seat`,

@@ -61,18 +61,17 @@ takes or drops. The game, the cube and the match score survive a reload.
 
 ## Two devices
 
-**Link game** opens a panel with two choices. The first player taps **Create
-a game code**: a short code appears, with a **Copy code** button, to send to
-the other player by message or email. The second player taps **I have a
-code**, pastes it in, and gets a code of their own to send back. The first
-player pastes that into the same panel and taps **Connect**. The panel then
-says who plays which colour; close it and the board is live on both sides.
+**Link game** opens a panel with two choices: **Play White** and **Play
+Black**. Each player taps one — a short code appears at once, with a **Copy
+code** button, to send to the other player by message or email. Both players
+can do this at the same time: paste the code you were sent into **The code
+they sent you** and tap **Connect**. The panel then says who plays which
+colour; close it and the board is live on both sides.
 
-The first player plays White and the second Black. The first player rolls
-the opening roll; after that each device may only act on its own turn — a
+White is the host and Black the guest. The host rolls the opening roll; after that each device may only act on its own turn — a
 roll, a move, a confirm, a double, or the take/drop answer to a double — and
 the other device's controls for that turn sit greyed. Either player may
-resign at any time. New game and Reset match belong to the first player.
+resign at any time. New game and Reset match belong to the host.
 Every change goes straight from the acting device to the other as the whole
 match, so both boards, the cube and the score always agree.
 
