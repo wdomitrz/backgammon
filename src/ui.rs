@@ -653,7 +653,7 @@ fn bind_link(window: &Rc<Window>, document: &Rc<Document>, state: &State) {
             } else {
                 "Create a code to invite the other player, or enter the code they sent you."
             };
-            link_panel(&document, status, None, None, Some(true));
+            link_panel(&document, &state, status, None, None, Some(true));
             if let Some(dialog) = dialog(&document) {
                 let _ = dialog.show_modal();
             }
@@ -730,6 +730,56 @@ fn bind_link(window: &Rc<Window>, document: &Rc<Document>, state: &State) {
         listen(&node, handler);
     }
 
+    // "Copy details": put the connection log on the clipboard, selecting it
+    // instead when the clipboard is refused.
+    if let Some(node) = element(document, "link-copy-log") {
+        let document = Rc::clone(document);
+        let handler = Closure::<dyn FnMut()>::new(move || {
+            let Some(log) = text_area(&document, "link-log") else {
+                return;
+            };
+            let text = log.value();
+            if text.is_empty() {
+                return;
+            }
+            log.select();
+            let Some(window) = web_sys::window() else {
+                return;
+            };
+            let navigator = window.navigator();
+            let promise = navigator.clipboard().write_text(&text);
+            spawn_local(async move {
+                let _ = JsFuture::from(promise).await;
+            });
+        });
+        listen(&node, handler);
+    }
+
+    // Refresh the details box while the dialog is open, so the log and the
+    // live states keep up as the attempt progresses.
+    {
+        let document = Rc::clone(document);
+        let state = Rc::clone(state);
+        thread_local! {
+            static RUNNING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+        }
+        if !RUNNING.with(std::cell::Cell::get) {
+            RUNNING.with(|running| running.set(true));
+            let callback = Closure::<dyn FnMut()>::new(move || {
+                if dialog(&document).is_some_and(|dialog| dialog.open()) {
+                    refresh_log(&document, &state);
+                }
+            });
+            if let Some(window) = web_sys::window() {
+                let _ = window.set_interval_with_callback_and_timeout_and_arguments_0(
+                    callback.as_ref().unchecked_ref(),
+                    400,
+                );
+            }
+            callback.forget();
+        }
+    }
+
     if let Some(node) = element(document, "link-send") {
         let document = Rc::clone(document);
         let state = Rc::clone(state);
@@ -757,15 +807,33 @@ fn text_area(document: &Document, id: &str) -> Option<web_sys::HtmlTextAreaEleme
     element(document, id)?.dyn_into().ok()
 }
 
+/// Put the connection's own log into the dialog's "Details" box.
+///
+/// Nothing is recorded for a page that never tried to link, so the box stays
+/// empty and the step shows nothing to read.
+fn refresh_log(document: &Document, state: &State) {
+    let text = state
+        .borrow()
+        .link
+        .transport
+        .as_ref()
+        .map_or_else(String::new, |transport| transport.details());
+    if let Some(area) = text_area(document, "link-log") {
+        area.set_value(&text);
+    }
+}
+
 /// Write the dialog's current step: its status line, the code block if this
 /// step shows one, the paste block if it asks for one, and the start row.
 fn link_panel(
     document: &Document,
+    state: &State,
     status: &str,
     code: Option<(&str, &str)>,
     paste: Option<(&str, &str)>,
     start: Option<bool>,
 ) {
+    refresh_log(document, state);
     set_text(document, "link-status", status);
     if let Some(visible) = start {
         set_hidden(document, "link-start", !visible);
@@ -804,7 +872,14 @@ fn link_panel(
 
 /// Host: make the offer, wait for its candidates, show the code.
 fn start_host(document: &Document, state: &State, window: &Rc<Window>) {
-    link_panel(document, "Preparing a code…", None, None, Some(false));
+    link_panel(
+        document,
+        state,
+        "Preparing a code…",
+        None,
+        None,
+        Some(false),
+    );
     let weak = Rc::downgrade(state);
     let document_message = Rc::new(document.clone());
     let window_message = Rc::clone(window);
@@ -835,6 +910,7 @@ fn start_host(document: &Document, state: &State, window: &Rc<Window>) {
             warn("could not start the connection", &error);
             link_panel(
                 document,
+                state,
                 "This browser could not open a connection.",
                 None,
                 None,
@@ -855,11 +931,13 @@ fn start_host(document: &Document, state: &State, window: &Rc<Window>) {
         };
     }
     let document = Rc::new(document.clone());
+    let tapped = Rc::clone(state);
     spawn_local(async move {
         match transport.offer().await {
             Ok(code) => {
                 link_panel(
                     &document,
+                    &tapped,
                     "Send this code to the other player. Then paste the code they send back.",
                     Some(("Your code", &code)),
                     Some(("The code they send back", "Connect")),
@@ -870,6 +948,7 @@ fn start_host(document: &Document, state: &State, window: &Rc<Window>) {
                 warn("could not make a connection code", &error);
                 link_panel(
                     &document,
+                    &tapped,
                     "Could not make a code. Try again.",
                     None,
                     None,
@@ -912,6 +991,7 @@ fn start_guest(document: &Document, state: &State, window: &Rc<Window>) {
             warn("could not start the connection", &error);
             link_panel(
                 document,
+                state,
                 "This browser could not open a connection.",
                 None,
                 None,
@@ -933,6 +1013,7 @@ fn start_guest(document: &Document, state: &State, window: &Rc<Window>) {
     }
     link_panel(
         document,
+        state,
         "Paste the code you were sent.",
         None,
         Some(("The code you were sent", "Connect")),
@@ -954,8 +1035,10 @@ fn accept_code(document: &Document, state: &State, code: &str) {
         return;
     };
     let document = Rc::new(document.clone());
+    let tapped = Rc::clone(state);
     match role {
         Some(Role::Host) => {
+            let tapped = Rc::clone(&tapped);
             spawn_local(async move {
                 match transport.accept(&code).await {
                     Ok(()) => set_text(&document, "link-status", "Connecting…"),
@@ -968,6 +1051,7 @@ fn accept_code(document: &Document, state: &State, code: &str) {
                         );
                     }
                 }
+                let _ = tapped;
             });
         }
         Some(Role::Guest) => {
@@ -976,6 +1060,7 @@ fn accept_code(document: &Document, state: &State, code: &str) {
                     Ok(answer) => {
                         link_panel(
                             &document,
+                            &tapped,
                             "Send this code back to the other player. The game connects when they use it.",
                             Some(("Your code", &answer)),
                             None,

@@ -109,6 +109,20 @@ in the main worktree (see `release-a-pwa-repo-with-cobalt` notes) and check
   is refused and the old state stays. There is no host authority and no
   request/answer round trip — backgammon is turn-based, so only one side can
   act at a time.
+- **The offer withholds host candidates, or the answer loses STUN.** A
+  browser that sees a reachable host address (Chrome's mDNS `.local` name)
+  in the remote offer prunes ICE gathering: it keeps the local path and
+  never asks STUN, so the answerer's code came out with a `.local` name and
+  no public address — fine on one machine, stuck "connecting" between
+  devices. So `sdp_for(.., answering = false)` leaves host candidates out
+  of the rebuilt offer; the guest gathers its own public address and then
+  `link::host_candidates` hands the withheld host candidates to
+  `addIceCandidate` after the answer is set. The answer keeps every
+  candidate. Verified in like two-device network namespaces.
+- **The dialog has a Details box.** It shows the connection's own log
+  (candidates, state changes, candidates added later) and ends with the
+  live states, refreshed every 400 ms while open, with "Copy details" — a
+  stuck connection can be reported without a browser console.
 - **Seats gate the controls.** Host = White, guest = Black (`App::seat`,
   `App::may_act`). The side not on turn sees its turn controls greyed; the
   opening roll is the host's alone (it has no turn owner yet, so two rolls
