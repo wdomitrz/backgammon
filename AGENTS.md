@@ -74,7 +74,7 @@ in the main worktree (see `release-a-pwa-repo-with-cobalt` notes) and check
   wire message, `State`, which is the engine's own stored string.
 - `rtc.rs`: wasm-only browser side — one `RtcPeerConnection` + data channel,
   the ICE wait (settles on `complete`, on the null candidate, or after 4s),
-  and the code exchange. No DOM.
+  the code exchange and the connection log. No DOM.
 - `ui.rs`: the browser layer and the only DOM access. Renders the whole page
   from `Readout` + the legal-play lists every state change; one `act` path
   mutates, renders, persists, and (linked) sends the whole state to the
@@ -89,7 +89,10 @@ in the main worktree (see `release-a-pwa-repo-with-cobalt` notes) and check
   schemes; the chrome around them follows the reader's scheme.
 - `service-worker.js`: install/activate/fetch on an allowlist, cache prefix
   `backgammon-`, one `__VERSION__`, `skipWaiting` only on the page's ask.
-- `build.rs`: copies the shell, rasterizes the icon to 192/512 PNGs,
+- `build.rs`: copies the shell, rasterizes the icon to 192/512 PNGs, hashes
+  the two wasm artefacts already in `dist/` into the worker's cache version
+  (without them a Rust-only change ships under the same cache name and
+  browsers keep serving the old cached app),
   assembles the manifest (no `id`, relative `start_url`/`scope`), versions
   the worker's cache.
 - `assets/icon.svg`: the board-and-triangles glyph, `#444444` on
@@ -119,6 +122,12 @@ in the main worktree (see `release-a-pwa-repo-with-cobalt` notes) and check
   `link::host_candidates` hands the withheld host candidates to
   `addIceCandidate` after the answer is set. The answer keeps every
   candidate. Verified in like two-device network namespaces.
+- **IPv6 candidates are carried too.** Phones are often IPv6-only or
+  IPv6-preferred, and dropping IPv6 leaves a device with no reachable
+  address at all. The SDP's `c=` line names the family of the first
+  candidate (`IP6 ::` or `IP4 0.0.0.0`).
+- **Two STUN servers** (Google and Cloudflare) so one being unreachable
+  still gets a public address.
 - **The dialog has a Details box.** It shows the connection's own log
   (candidates, state changes, candidates added later) and ends with the
   live states, refreshed every 400 ms while open, with "Copy details" — a

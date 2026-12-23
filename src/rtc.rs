@@ -11,6 +11,7 @@
 //! for wasm32, like `ui`.
 
 use std::cell::RefCell;
+use std::fmt::Write as _;
 use std::rc::Rc;
 
 use wasm_bindgen::closure::Closure;
@@ -24,11 +25,14 @@ use web_sys::{
 
 use crate::link;
 
-/// A public STUN server, to discover what a device looks like from outside its
-/// own network. Only this address ever learns the connection attempt: the
+/// Public STUN servers, to discover what a device looks like from outside its
+/// own network. Only these addresses ever learn the connection attempt: the
 /// game itself travels directly between the two browsers once the channel is
-/// open.
-const STUN: &str = "stun:stun.l.google.com:19302";
+/// open. Two servers, so one being unreachable still leaves a public address.
+const STUN_SERVERS: [&str; 2] = [
+    "stun:stun.l.google.com:19302",
+    "stun:stun.cloudflare.com:3478",
+];
 
 /// How long to wait for ICE candidates before building the code from what
 /// has arrived. Long enough for a STUN reply on a slow link, short enough
@@ -162,7 +166,14 @@ impl Transport {
             let promise = self
                 .pc
                 .add_ice_candidate_with_opt_rtc_ice_candidate_init(Some(&init));
-            let _ = JsFuture::from(promise).await;
+            match JsFuture::from(promise).await {
+                Ok(_) => self.note(&format!("added remote: {}", describe_candidate(candidate))),
+                Err(error) => self.note(&format!(
+                    "add remote failed: {} ({:?})",
+                    describe_candidate(candidate),
+                    error
+                )),
+            }
         }
     }
 
@@ -204,6 +215,102 @@ impl Transport {
     /// Append one line to the connection log.
     fn note(&self, line: &str) {
         note(&self.log, line);
+    }
+
+    /// The connection's current state as a word. The dialog reports a
+    /// failure from this so a stuck attempt does not sit on "Connecting…".
+    #[must_use]
+    pub fn connection_state(&self) -> &'static str {
+        match self.pc.connection_state() {
+            web_sys::RtcPeerConnectionState::Connected => "connected",
+            web_sys::RtcPeerConnectionState::Failed => "failed",
+            web_sys::RtcPeerConnectionState::Disconnected => "disconnected",
+            web_sys::RtcPeerConnectionState::Connecting => "connecting",
+            web_sys::RtcPeerConnectionState::New => "new",
+            web_sys::RtcPeerConnectionState::Closed => "closed",
+            _ => "unknown",
+        }
+    }
+
+    /// A summary of ICE candidate pairs and their states, from the browser's
+    /// own stats — which pair was tried, its state and how many requests it
+    /// carried. A failed connection says here whether a pair ever got an
+    /// answer (a NAT that will not let the packet back in) or was never
+    /// formed (no addresses in common).
+    pub async fn stats_summary(&self) -> String {
+        let Ok(report) = JsFuture::from(self.pc.get_stats()).await else {
+            return String::new();
+        };
+        let Ok(report) = report.dyn_into::<web_sys::RtcStatsReport>() else {
+            return String::new();
+        };
+        let mut objects: Vec<(String, js_sys::Object)> = Vec::new();
+        let entries = report.entries();
+        loop {
+            let Ok(step) = entries.next() else {
+                break;
+            };
+            if step.done() {
+                break;
+            }
+            let pair = js_sys::Array::from(&step.value());
+            let Some(id) = pair.get(0).as_string() else {
+                continue;
+            };
+            if let Ok(object) = pair.get(1).dyn_into::<js_sys::Object>() {
+                objects.push((id, object));
+            }
+        }
+        let field = |object: &js_sys::Object, name: &str| -> String {
+            js_sys::Reflect::get(object, &JsValue::from_str(name))
+                .ok()
+                .and_then(|value| value.as_string())
+                .unwrap_or_default()
+        };
+        let number = |object: &js_sys::Object, name: &str| -> f64 {
+            js_sys::Reflect::get(object, &JsValue::from_str(name))
+                .ok()
+                .and_then(|value| value.as_f64())
+                .unwrap_or(0.0)
+        };
+        let find = |id: &str| {
+            objects
+                .iter()
+                .find(|(key, _)| key == id)
+                .map(|(_, object)| object)
+        };
+        let mut out = String::new();
+        for (_, object) in &objects {
+            if field(object, "type") != "candidate-pair" {
+                continue;
+            }
+            let state = field(object, "state");
+            let local =
+                find(&field(object, "localCandidateId")).map_or_else(String::new, |candidate| {
+                    format!(
+                        "{} {}:{}",
+                        field(candidate, "candidateType"),
+                        field(candidate, "address"),
+                        number(candidate, "port") as u32
+                    )
+                });
+            let remote =
+                find(&field(object, "remoteCandidateId")).map_or_else(String::new, |candidate| {
+                    format!(
+                        "{} {}:{}",
+                        field(candidate, "candidateType"),
+                        field(candidate, "address"),
+                        number(candidate, "port") as u32
+                    )
+                });
+            let _ = writeln!(
+                out,
+                "pair {state}: {local} -> {remote} (sent {}, recv {})",
+                number(object, "requestsSent") as u32,
+                number(object, "responsesReceived") as u32
+            );
+        }
+        out
     }
 
     /// Send one message if the channel is open; `false` when there is nothing
@@ -336,11 +443,13 @@ fn wire_channel(
 
 /// A new peer connection with the one STUN server configured.
 fn new_connection() -> Result<RtcPeerConnection, JsValue> {
-    let server = RtcIceServer::new();
-    server.set_urls_str(STUN);
     let configuration = RtcConfiguration::new();
     let servers = js_sys::Array::new();
-    servers.push(&server);
+    for stun in STUN_SERVERS {
+        let server = RtcIceServer::new();
+        server.set_urls_str(stun);
+        servers.push(&server);
+    }
     configuration.set_ice_servers(&servers);
     RtcPeerConnection::new_with_configuration(&configuration)
 }
@@ -356,53 +465,74 @@ fn note(log: &Rc<RefCell<Vec<String>>>, line: &str) {
 
 /// Log the peer connection's gathering and connection state changes, and
 /// each candidate it gathers.
+///
+/// Listens with `addEventListener`, not the `on*` properties: the gather
+/// wait sets `onicecandidate` and `onicegatheringstatechange` itself, and an
+/// `on*` logger would be overwritten the moment a code is being made —
+/// which is how a first report reached the user with no address lines.
 fn watch_connection(pc: &RtcPeerConnection, log: &Rc<RefCell<Vec<String>>>) {
     let sink = Rc::clone(log);
     let watched = pc.clone();
-    let gather = Closure::<dyn FnMut()>::new(move || {
+    let gather = Closure::<dyn FnMut(web_sys::Event)>::new(move |_event: web_sys::Event| {
         note(
             &sink,
             &format!("gather: {:?}", watched.ice_gathering_state()),
         );
     });
-    pc.set_onicegatheringstatechange(Some(gather.as_ref().unchecked_ref()));
+    let _ = pc.add_event_listener_with_callback(
+        "icegatheringstatechange",
+        gather.as_ref().unchecked_ref(),
+    );
     gather.forget();
 
     let sink = Rc::clone(log);
     let watched = pc.clone();
-    let ice = Closure::<dyn FnMut()>::new(move || {
+    let ice = Closure::<dyn FnMut(web_sys::Event)>::new(move |_event: web_sys::Event| {
         note(&sink, &format!("ice: {:?}", watched.ice_connection_state()));
     });
-    pc.set_oniceconnectionstatechange(Some(ice.as_ref().unchecked_ref()));
+    let _ = pc
+        .add_event_listener_with_callback("iceconnectionstatechange", ice.as_ref().unchecked_ref());
     ice.forget();
 
     let sink = Rc::clone(log);
     let watched = pc.clone();
-    let conn = Closure::<dyn FnMut()>::new(move || {
+    let conn = Closure::<dyn FnMut(web_sys::Event)>::new(move |_event: web_sys::Event| {
         note(&sink, &format!("conn: {:?}", watched.connection_state()));
     });
-    pc.set_onconnectionstatechange(Some(conn.as_ref().unchecked_ref()));
+    let _ =
+        pc.add_event_listener_with_callback("connectionstatechange", conn.as_ref().unchecked_ref());
     conn.forget();
 
     let sink = Rc::clone(log);
     let candidate = Closure::<dyn FnMut(RtcPeerConnectionIceEvent)>::new(
         move |event: RtcPeerConnectionIceEvent| {
             let line = match event.candidate() {
-                Some(candidate) => {
-                    let text = candidate.candidate();
-                    let short = text
-                        .split_whitespace()
-                        .skip(4)
-                        .take(4)
-                        .collect::<Vec<_>>()
-                        .join(" ");
-                    format!("candidate: {short}")
-                }
+                Some(candidate) => describe_candidate(&candidate.candidate()),
                 None => "candidates done".to_owned(),
             };
             note(&sink, &line);
         },
     );
-    pc.set_onicecandidate(Some(candidate.as_ref().unchecked_ref()));
+    let _ = pc.add_event_listener_with_callback("icecandidate", candidate.as_ref().unchecked_ref());
     candidate.forget();
+}
+
+/// One gathered candidate as a readable line: `candidate v4 host 192.168.1.5:54321`
+/// or `candidate v6 srflx [2001:db8::1]:46223` — the address, port and type,
+/// which is what tells a stuck attempt whether the two were even on the same
+/// kind of network.
+fn describe_candidate(line: &str) -> String {
+    let fields: Vec<&str> = line.split_whitespace().collect();
+    if fields.len() < 8 {
+        return format!("candidate: {line}");
+    }
+    let address = fields[4];
+    let port = fields[5];
+    let kind = fields[7];
+    let family = if address.contains(':') { "v6" } else { "v4" };
+    if address.contains(':') {
+        format!("candidate {family} {kind} [{address}]:{port}")
+    } else {
+        format!("candidate {family} {kind} {address}:{port}")
+    }
 }
