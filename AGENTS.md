@@ -67,6 +67,12 @@ in the main worktree (see `release-a-pwa-repo-with-cobalt` notes) and check
   rule; exact and overshoot bear-offs; cube with take/drop; gammon and
   backgammon settle; a compact `to_stored`/`from_stored` that rejects every
   malformed input and starts fresh instead of crashing. 29 unit tests.
+- `relay.rs`: the relay fallback's protocol, plain Rust and host-tested (15
+  tests): the room code (round trip, refusals, order independence), the
+  topic/key derivation, AES-GCM sealing and opening, and the MQTT 3.1.1
+  packet codec. `mqtt.rs`: the wasm side — one WebSocket MQTT session
+  (`Broker`) and the relay session (`RelayLink`: hello, heartbeat, peer
+  timeout).
 - `link.rs`: the two-device protocol, plain Rust and host-tested (16 tests):
   the connection-code format — ICE ufrag/pwd, DTLS SHA-256 fingerprint and
   IPv4/mDNS candidates packed to ~120 bytes and base64url-encoded (~170
@@ -133,6 +139,28 @@ in the main worktree (see `release-a-pwa-repo-with-cobalt` notes) and check
   candidate (`IP6 ::` or `IP4 0.0.0.0`).
 - **Two STUN servers** (Google and Cloudflare) so one being unreachable
   still gets a public address.
+- **Relay fallback for phones that cannot reach each other.** Two phones on
+  mobile data sit behind symmetric carrier NAT — every destination gets a
+  fresh port, so each ICE pair ends `sent N, recv 0` and no direct path
+  exists. Then the same game messages go through a **public MQTT-over-WebSocket
+  broker** instead (`broker.hivemq.com:8884`, `broker.emqx.io:8084`, both
+  free and account-less; WebSocket over TLS, so NAT does not care). The
+  *room* is derived from the two connection codes both players already hold
+  (`relay::Room::from_codes`, sorted so order does not matter): a SHA-256
+  topic (the broker never sees the codes) and an AES-256-GCM key, fresh
+  random nonce per message (`relay::seal`/`open`). Envelopes carry side +
+  kind (hello / ping / message). `src/relay.rs` is the pure protocol (host
+  tests: room round trip, seal/open + refusals, the MQTT packet codec);
+  `src/mqtt.rs` is the wasm side (`Broker` = one WebSocket MQTT session;
+  `RelayLink` = room + hello/heartbeat/timeout on a 1 s tick). It starts when
+  the player taps **Use relay instead** (shown once both codes are in) or
+  automatically when the direct link fails or is still "Connecting" after
+  `DIRECT_WAIT_MS` (15 s) — UDP blocked leaves ICE stuck at checking rather
+  than failed, hence the deadline. The dialog says "Connected through a
+  relay". Both paths reuse `on_message`/`on_open`; the link state is an
+  enum `Live::{Direct, Relay}` with one send/details/close surface.
+  Verified in two Chromium instances with UDP blocked: the fallback fires
+  after ~15 s, the opening roll and a move flow over the relay.
 - **The dialog has a Details box.** It shows the connection's own log
   (candidates, state changes) and ends with the
   live states, refreshed every 400 ms while open, with "Copy details" — a
